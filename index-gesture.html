@@ -586,7 +586,7 @@
     var h1 = hands[0];
     gestBar.style.width = clamp(h1.area / 0.16 * 100, 0, 100) + '%';
 
-    // ===== 双手：捏合缩放 + 比心 =====
+    // ===== 双手：捏合缩放 =====
     if (hands.length >= 2) {
       var h2 = hands[1];
       var dist = Math.sqrt((h1.x - h2.x) * (h1.x - h2.x) + (h1.y - h2.y) * (h1.y - h2.y));
