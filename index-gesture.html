@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>🎄 手势圣诞树 v20 — 只认手，不认脸</title>
+<title>🎄 手势圣诞树 v21 — 只认手 + 关节</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
   html,body{width:100%;height:100%;overflow:hidden;background:#04060d;
@@ -19,6 +19,7 @@
   #camBox{width:190px;height:143px;border-radius:10px;overflow:hidden;position:relative;
     border:1px solid rgba(120,180,255,.35);background:#050a14;box-shadow:0 8px 30px rgba(0,0,0,.45)}
   #cam{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:block;opacity:.92}
+  #skel{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
   .hdot{position:absolute;width:16px;height:16px;border-radius:50%;left:50%;top:50%;
     transform:translate(-50%,-50%);pointer-events:none;transition:opacity .2s;opacity:0}
   .hdot.on{opacity:1}
@@ -71,6 +72,7 @@
 <div id="hud">
   <div id="camBox">
     <video id="cam" playsinline muted autoplay></video>
+    <canvas id="skel" width="190" height="143"></canvas>
     <div class="hdot" id="dot0"></div>
     <div class="hdot" id="dot1"></div>
     <div id="barWrap"><div id="gestBar"></div></div>
@@ -80,12 +82,11 @@
 </div>
 
 <div id="legend">
-  <b>只识别手（不认脸）</b><br>
-  张开 → 散开　握拳 → 合上<br>
+  <b>只识别手 + 关节（不认脸）</b><br>
+  <span id="jg">关节：—</span><br>
+  张手（5 指）→ 散开　握拳 → 合上<br>
   手在照片上<b>停 0.6 秒</b> → 选中<br>
   <b>双手分开/靠近</b> → 整体缩放<br>
-  <b>双手靠拢成心</b> → 比心 ❤ 放烟花<br>
-  <b>竖大拇指</b> → 点赞 👍 放烟花<br>
   快速挥手 → 切照片（侧滑）
 </div>
 
@@ -96,17 +97,18 @@
 
 <div id="ctrl">
   <button class="btn" id="btnCam">📷 启用摄像头</button>
+  <button class="btn" id="btnCamOff">🚫 关闭摄像头</button>
   <button class="btn" id="btnPhoto">🖼 添加照片</button>
   <button class="btn" id="btnScatter">散开 / 合上</button>
 </div>
 
 <div id="hint">
-  <b>🎄 手势圣诞树（只认手）</b><br>
+  <b>🎄 手势圣诞树（只认手 + 关节）</b><br>
   张开手掌 → 散开　握拳 → 合上<br>
   手悬在照片上 0.6 秒 → 选中那张照片<br>
   两手掌分开 / 靠近 → 整体缩放<br>
-  双手靠拢成心形 → <b>比心</b> 放烟花 ❤<br>
-  竖起大拇指 → <b>点赞</b> 放烟花 👍<br>
+  
+  快速挥手 → 照片侧滑切换<br>
   <span style="color:#8ea6c8">鼠标同样可用：拖动旋转、滚轮缩放</span>
 </div>
 
@@ -124,6 +126,8 @@
 
   var video = document.getElementById('cam');
   var dotEls = [document.getElementById('dot0'), document.getElementById('dot1')];
+  var skelCv = document.getElementById('skel');
+  var skelCtx = skelCv ? skelCv.getContext('2d') : null;
   var gestBar = document.getElementById('gestBar');
   var statusEl = document.getElementById('status');
   var thumbs = document.getElementById('thumbs');
@@ -148,12 +152,12 @@
   var hands = [];                 // 当前检测到的手 {x,y,area,aspect,w,h,vx,vy}
   var prevHands = [];
 
-  var hoverIdx = -1, hoverT = 0, hoverHinted = false;
+  var hoverIdx = -1, hoverT = 0;
   var focusIdx = 0, focusPulse = 0;
   var slide = { idx: -1, dir: 1, t: 1 };   // 侧滑动画
   var hist = [], lastSwipe = 0;
   var forcedHands = null;         // 测试用：强制指定手
-  var lastHeart = 0, lastThumb = 0;
+  // (heart / thumbs-up removed)
 
   var FOV = 900, ZOFF = 250;
   var TREE_H = 430, TREE_R = 172, SPR = 27, LAYERS = 1150;
@@ -286,15 +290,7 @@
       sparks.push({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, hue: hue + rnd(-26, 26) });
     }
   }
-  function heartBurst() {
-    var cx = CX, cy = CY - H * 0.18, s = Math.min(W, H) * 0.012;
-    for (var k = 0; k < 26; k++) {
-      var t = k / 26 * Math.PI * 2;
-      var hx = 16 * Math.pow(Math.sin(t), 3);
-      var hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
-      burst(cx + hx * s * 2.4, cy + hy * s * 2.4, 340 + rnd(-20, 20));
-    }
-  }
+
 
   // ==========================================================
   //  只识别手：肤色 + 运动 + 连通域（拒绝人脸）
@@ -400,6 +396,7 @@
 
       var w = maxX - minX + 1, h = maxY - minY + 1;
       comps.push({
+        id: cid,
         x: sumX / cnt / PW, y: sumY / cnt / PH,
         area: cnt / (PW * PH),
         w: w / PW, h: h / PH,
@@ -437,6 +434,8 @@
     prevHands = picked;
     hands = picked;
 
+    try { computeJoints(); drawSkeleton(); } catch (e) { }
+
     // ---- 预览小窗上的手点 ----
     for (var hIdx = 0; hIdx < 2; hIdx++) {
       var el = dotEls[hIdx];
@@ -452,6 +451,126 @@
     }
 
     applyGestures(now);
+  }
+
+  // ==========================================================
+  //  手部关节：掌心 + 指尖（凸出峰）+ 骨架绘制
+  // ==========================================================
+  var jointInfo = { fingers: -1, palm: null, tips: [], hands: 0 };
+
+  function computeJoints() {
+    jointInfo = { fingers: -1, palm: null, tips: [], hands: hands.length };
+    if (!hands.length || !label) return;
+
+    var h = hands[0];
+    var cid = h.id;
+    if (cid == null) return;
+
+    var cx = h.x, cy = h.y;
+    var ANGLES = 72;
+    var radii = new Float32Array(ANGLES);
+
+    // 从掌心向 72 个方向射线，测量到边缘的距离
+    for (var a = 0; a < ANGLES; a++) {
+      var ang = a / ANGLES * Math.PI * 2;
+      var dx = Math.cos(ang), dy = Math.sin(ang);
+      var r = 0;
+      for (var step = 2; step < 120; step += 1) {
+        var px = Math.round((cx + dx * step / PW) * PW);
+        var py = Math.round((cy + dy * step / PH) * PH);
+        if (px < 0 || px >= PW || py < 0 || py >= PH) break;
+        if (label[py * PW + px] !== cid) break;
+        r = step;
+      }
+      radii[a] = r;
+    }
+
+    // 掌心半径：取较短方向的 40% 分位（手指方向会长，取短的才是手掌）
+    var sorted = Array.prototype.slice.call(radii).sort(function (x, y) { return x - y; });
+    var palmR = sorted[Math.floor(ANGLES * 0.40)] || 8;
+
+    // 找指尖：局部极大，且比掌心明显长
+    var tips = [];
+    for (var i = 0; i < ANGLES; i++) {
+      var rv = radii[i];
+      if (rv < palmR * 1.32) continue;
+      var l = radii[(i + ANGLES - 1) % ANGLES];
+      var rr = radii[(i + 1) % ANGLES];
+      if (rv >= l && rv >= rr) {
+        var last = tips[tips.length - 1];
+        if (last && Math.abs(i - last.a) < 5) {
+          if (rv > last.r) { tips[tips.length - 1] = { a: i, r: rv }; }
+        } else {
+          tips.push({ a: i, r: rv });
+        }
+      }
+    }
+    tips.sort(function (x, y) { return y.r - x.r; });
+    tips = tips.slice(0, 5);
+
+    jointInfo.fingers = tips.length;
+    jointInfo.palm = { x: cx, y: cy, r: palmR };
+    jointInfo.tips = tips.map(function (t) {
+      var ang = t.a / ANGLES * Math.PI * 2;
+      return {
+        x: cx + Math.cos(ang) * t.r / PW,
+        y: cy + Math.sin(ang) * t.r / PH,
+        r: t.r
+      };
+    });
+  }
+
+  function drawSkeleton() {
+    if (!skelCtx) return;
+    var w = skelCv.width, hh = skelCv.height;
+    skelCtx.clearRect(0, 0, w, hh);
+    if (!hands.length) return;
+
+    for (var hi = 0; hi < Math.min(2, hands.length); hi++) {
+      var hd = hands[hi];
+      var palmX = hd.x * w, palmY = hd.y * hh;
+      var col = hi === 0 ? '#66e0ff' : '#ffd25a';
+
+      // 手掌圆
+      var pr = 9;
+      if (hi === 0 && jointInfo.palm) pr = Math.max(7, jointInfo.palm.r / PW * w * 0.9);
+      skelCtx.beginPath();
+      skelCtx.arc(palmX, palmY, pr, 0, Math.PI * 2);
+      skelCtx.strokeStyle = col; skelCtx.lineWidth = 1.6; skelCtx.stroke();
+      skelCtx.fillStyle = col.replace(')', ',.22)').replace('rgb', 'rgba');
+      skelCtx.fillStyle = hi === 0 ? 'rgba(102,224,255,.22)' : 'rgba(255,210,90,.22)';
+      skelCtx.fill();
+
+      // 只给第一只手画指尖
+      if (hi === 0 && jointInfo.tips && jointInfo.tips.length) {
+        for (var t = 0; t < jointInfo.tips.length; t++) {
+          var tip = jointInfo.tips[t];
+          var tx = tip.x * w, ty = tip.y * hh;
+
+          // 骨架线（掌心 → 指尖）
+          skelCtx.beginPath();
+          skelCtx.moveTo(palmX, palmY);
+          skelCtx.lineTo(tx, ty);
+          skelCtx.strokeStyle = 'rgba(102,224,255,.75)';
+          skelCtx.lineWidth = 1.2;
+          skelCtx.stroke();
+
+          // 指尖关节
+          skelCtx.beginPath();
+          skelCtx.arc(tx, ty, 3.6, 0, Math.PI * 2);
+          skelCtx.fillStyle = '#7dff9b';
+          skelCtx.fill();
+          skelCtx.strokeStyle = 'rgba(255,255,255,.9)';
+          skelCtx.lineWidth = 1;
+          skelCtx.stroke();
+
+          // 关节编号
+          skelCtx.fillStyle = 'rgba(255,255,255,.85)';
+          skelCtx.font = '8px monospace';
+          skelCtx.fillText(String(t + 1), tx + 4, ty - 3);
+        }
+      }
+    }
   }
 
   // ---------- 手势 → 动作 ----------
@@ -474,14 +593,6 @@
       if (pinchBase == null) { pinchBase = dist; pinchBaseZoom = zoomScale; }
       var ratio = dist / Math.max(0.06, pinchBase);
       zoomScale = clamp(pinchBaseZoom * ratio, 0.45, 2.6);
-
-      // 比心：两手很近且都在画面中间
-      if (dist < 0.16 && now - lastHeart > 3500) {
-        lastHeart = now;
-        gestHint('❤');
-        toast('比心 ❤ 烟花！');
-        heartBurst();
-      }
       statusEl.textContent = '双手｜距离 ' + (dist * 100).toFixed(0) + '%｜缩放 ' + Math.round(zoomScale * 100) + '%';
       spinSpeed = lerp(spinSpeed, (h1.x - 0.5) * 4, 0.15);
       return;
@@ -495,19 +606,14 @@
     spinSpeed = (h.x - 0.5) * 2 * 2.4;
 
     // 面积 → 散开 / 合上
+    // 优先用“手指数”判断张开/握拳（关节识别），手指不够时用面积兜底
+    var fc = (h.fingers == null) ? jointInfo.fingers : h.fingers;
     var openThr = 0.085 - (sensitivity - 7) * 0.004;
     var fistThr = 0.040 + (sensitivity - 7) * 0.001;
-    if (h.area > openThr) { spreadTarget = 1; }
+    if (fc >= 4) { spreadTarget = 1; }
+    else if (fc >= 0 && fc <= 1) { spreadTarget = 0; }
+    else if (h.area > openThr) { spreadTarget = 1; }
     else if (h.area < fistThr) { spreadTarget = 0; }
-
-    // 竖大拇指 → 点赞烟花（细长 + 偏静止 + 在画面上部）
-    var still = Math.abs(h.vx) < 0.02 && Math.abs(h.vy) < 0.02;
-    if (h.aspect > 1.45 && still && h.y < 0.62 && h.area < 0.075 && now - lastThumb > 3500) {
-      lastThumb = now;
-      gestHint('👍');
-      toast('点赞 👍 烟花！');
-      burst(W * 0.5, H * 0.3, 45);
-    }
 
     // 挥手 → 切照片（带侧滑）
     hist.push({ t: now, x: h.x });
@@ -536,7 +642,9 @@
     photoScale = lerp(photoScale, lerp(0.62, 1.95, clamp(1 - h.y, 0, 1)), 0.10);
     document.getElementById('sSize').value = Math.round(photoScale * 100);
 
-    statusEl.textContent = '单手｜面积 ' + (h.area * 100).toFixed(1) + '%' +
+    var jgEl = document.getElementById('jg');
+    if (jgEl) jgEl.textContent = '关节：' + (jointInfo.fingers >= 0 ? jointInfo.fingers + ' 个指尖' : '识别中') + '｜' + (hands.length >= 2 ? '双手' : '单手');
+    statusEl.textContent = '单手｜指头 ' + (jointInfo.fingers >= 0 ? jointInfo.fingers : '-') + '｜面积 ' + (h.area * 100).toFixed(1) + '%' +
       '｜照片 ' + Math.round(photoScale * zoomScale * 100) + '%' +
       (hoverIdx >= 0 ? '｜悬停选图…' : '');
   }
@@ -782,6 +890,30 @@
   }, { passive: true });
 
   document.getElementById('btnCam').addEventListener('click', enableCam);
+
+  document.getElementById('btnCamOff').addEventListener('click', function () {
+    try {
+      if (video.srcObject) {
+        var tracks = video.srcObject.getTracks ? video.srcObject.getTracks() : [];
+        for (var ti = 0; ti < tracks.length; ti++) tracks[ti].stop();
+      }
+    } catch (e) {}
+    video.srcObject = null;
+    camOn = false;
+    hands = []; prevHands = []; forcedHands = null;
+    pinchBase = null;
+    hoverIdx = -1; hoverT = 0;
+    if (skelCtx) skelCtx.clearRect(0, 0, skelCv.width, skelCv.height);
+    for (var di = 0; di < dotEls.length; di++) dotEls[di].classList.remove('on');
+    gestBar.style.width = '0%';
+    statusEl.textContent = '摄像头已关闭（点「启用摄像头」重新打开）';
+    var bc = document.getElementById('btnCam');
+    bc.classList.remove('on');
+    bc.textContent = '📷 启用摄像头';
+    var jg2 = document.getElementById('jg');
+    if (jg2) jg2.textContent = '关节：—';
+    toast('摄像头已关闭');
+  });
   document.getElementById('btnScatter').addEventListener('click', function () {
     spreadTarget = spreadTarget > 0.5 ? 0 : 1;
     toast(spreadTarget > 0.5 ? '散开：照片绕树旋转' : '合上：照片回到树里');
@@ -850,6 +982,7 @@
     setSensitivity: function (v) { sensitivity = v; },
     fakeHands: function (arr) { forcedHands = arr || null; hands = arr || []; prevHands = arr || []; },
     photoScreen: function () { return lastPhotoScreen; },
+    joints: function () { return { fingers: jointInfo.fingers, palm: jointInfo.palm, tips: jointInfo.tips }; },
     state: function () {
       return { spread: spread, photoScale: photoScale, zoomScale: zoomScale, focusIdx: focusIdx,
                photos: photos.length, camOn: camOn, hands: hands.length,
