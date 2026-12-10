@@ -237,7 +237,7 @@ window.addEventListener('unhandledrejection', function (e) {
   <button class="btn" id="btnZoomOut">🔍− 缩小照片</button>
   <button class="btn" id="btnCaption">✏ 改文字</button>
   <button class="btn" id="btnDel">🗑 删除照片</button>
-  <button class="btn" id="btnReplay">🎁 重新播放礼盒动画</button>
+  
   <button class="btn" id="btnHelp">? 使用说明</button>
 </div>
 
@@ -1722,7 +1722,6 @@ const cnt = $('glowCount'), lv = $('glowCountVal');
   }
 })();
 
-$('btnReplay').onclick = () => replayIntro();
 $('btnHelp').onclick = () => $('help').classList.add('show');
 $('btnHelp').onclick = () => $('help').classList.add('show');
 $('helpClose').onclick = () => $('help').classList.remove('show');
