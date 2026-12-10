@@ -131,8 +131,12 @@
   #glowCount { flex: 1; height: 3px; accent-color: #ffd76a; cursor: pointer; }
   #glowCountVal { font-size: 10px; color: #ffd76a; width: 26px; text-align: right; }
 
+  /* 开场：只留礼盒 */
+  body.intro #toolbar, body.intro #state, body.intro #gPanel, body.intro #zoomInfo,
+  body.intro #camBox, body.intro #photoStrip, body.intro #brand,
+  body.intro #gestureTip { display: none !important; }
   #giftHint {
-    position: fixed; left: 50%; top: 14%; transform: translateX(-50%);
+    position: fixed; left: 50%; top: 27%; transform: translateX(-50%);
     z-index: 9; display: flex; flex-direction: column; align-items: center; gap: 8px;
     font-size: 30px; color: #ffd9ec; letter-spacing: .3em; cursor: pointer;
     opacity: 0; transition: opacity .4s; pointer-events: none;
@@ -641,13 +645,16 @@ function buildParticles() {
   g.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
 
   // 开场起点：树底下方一圈，向上汇入
+  // 开场起点：礼盒内部（粒子从盒子里飘出来）
   const rise = new Float32Array(N * 3);
   for (let k2 = 0; k2 < N; k2++) {
-    const ang = Math.random() * Math.PI * 2;
-    const rad = Math.random() * 3.4;
-    rise[k2 * 3] = Math.cos(ang) * rad;
-    rise[k2 * 3 + 1] = -7.5 - Math.random() * 5.0;
-    rise[k2 * 3 + 2] = Math.sin(ang) * rad;
+    const u2 = Math.random() * 2 - 1;
+    const th2 = Math.random() * Math.PI * 2;
+    const rr2 = Math.pow(Math.random(), 0.6) * 1.15;
+    const sq2 = Math.sqrt(1 - u2 * u2);
+    rise[k2 * 3] = sq2 * Math.cos(th2) * rr2;
+    rise[k2 * 3 + 1] = 2.75 + u2 * rr2 * 0.9;
+    rise[k2 * 3 + 2] = 9.4 + sq2 * Math.sin(th2) * rr2;
   }
   g.setAttribute('aRise', new THREE.BufferAttribute(rise, 3));
   g.setDrawRange(0, N);
@@ -659,6 +666,8 @@ const VERT = /* glsl */`
   attribute vec3 aScatter;
   attribute float aSize;
   attribute float aPhase;
+  attribute vec3 aRise;
+  uniform float uBuild;
   uniform float uMorph;      // 0 树形 / 1 散开
   uniform float uTime;
   uniform float uPixelRatio;
@@ -680,6 +689,15 @@ const VERT = /* glsl */`
 
     // 树形状态下整体轻微呼吸
     p.y *= 1.0 + sin(uTime * 0.8) * 0.004;
+
+    // 开场：从礼盒里飘出，从下往上一层一层组成树
+    if (uBuild < 1.0) {
+      float hN = clamp(position.y / 6.6, 0.0, 1.0);
+      float dly = (1.0 - hN) * 0.60 + fract(aPhase * 0.1731) * 0.08;
+      float kk = clamp((uBuild - dly) / 0.32, 0.0, 1.0);
+      kk = 1.0 - pow(1.0 - kk, 3.0);
+      p = mix(aRise, p, kk);
+    }
 
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
@@ -1191,6 +1209,7 @@ function onHandResults(results) {
     return;
   }
 
+  state.handUnlocked = true;   // 识别到手后，照片才显现
   $('stHand').textContent = '已锁定';
   $('stDot').classList.add('live');
   $('stConf').textContent = score.toFixed(2);
@@ -1386,7 +1405,8 @@ function animate() {
     for (const sp of photoSprites) {
       const u = sp.userData;
       const appear = smoothstep(0.25, 0.85, state.morph);
-      sp.material.opacity = appear * (u.focus ? 1 : 0.78);
+      const gate = state.handUnlocked ? 1 : 0;
+      sp.material.opacity = appear * gate * (u.focus ? 1 : 0.78);
 
       const bob = Math.sin(now * 0.0008 + (u.phase || 0)) * 0.18;
 
@@ -2335,18 +2355,28 @@ function initSceneWith(libs) {
   // —— 开场：礼盒待点击
   state.phase = 'intro';
   state.buildT = 0;
+  state.handUnlocked = false;      // 识别到手之前，照片不出现
+  document.body.classList.add('intro');
   particles.visible = false;
   if (topStar) topStar.visible = false;
   if (topHalo) topHalo.visible = false;
   treeDeco.forEach(o => { o.visible = false; });
 
-  const hintEl = $('giftHint');
+    // 开场粒子字：2025 圣诞快乐
+  setTimeout(() => {
+    if (state.phase === 'intro') typeCaption('🎄 2025 圣诞快乐', innerWidth / 2, innerHeight * 0.17);
+  }, 800);
+
+const hintEl = $('giftHint');
   if (hintEl) hintEl.classList.add('on');
 
   function openGift() {
     if (state.phase !== 'intro') return;
     state.phase = 'opening';
     state.buildT = 0;
+    document.body.classList.remove('intro');
+    if (capFxCtx) capFxCtx.clearRect(0, 0, capFxCanvas.width, capFxCanvas.height);
+    capFx = null;
     if (hintEl) hintEl.classList.remove('on');
   }
   addEventListener('keydown', (e) => {
