@@ -1490,7 +1490,7 @@ function animate() {
     // 放大照片周围的光粒子（边框 / 心形两种形状）
     if (photoGlow) {
       const act = activePhoto();
-      if (act && state.morph > 0.3) {
+      if (false && act && state.morph > 0.3) {
         const sp = act.sprite;
         photoGlow.visible = true;
         photoGlow.position.copy(sp.position);
@@ -2005,6 +2005,7 @@ function toast(msg) {
 /* 测试钩子（不影响正常使用；方便自动化验证手势） */
 window.__treeTest = {
   typeCap: (t) => typeCaption(t),
+  dbg: () => ({ phase: state.phase, build: +state.buildT.toFixed(2), pv: particles ? particles.visible : null, ub: (material && material.uniforms.uBuild) ? +material.uniforms.uBuild.value.toFixed(2) : null }),
   capInfo: () => capFx ? { n: capFx.pts.length, t: ((performance.now()-capFx.t0)/1000).toFixed(2), p0: capFx.pts[0] && { tx: Math.round(capFx.pts[0].tx), ty: Math.round(capFx.pts[0].ty), ph: capFx.pts[0].ph } } : null,
   capOn: () => capFx !== null,
   addPhoto: addPhotoTexture,
@@ -2374,10 +2375,24 @@ const hintEl = $('giftHint');
     if (state.phase !== 'intro') return;
     state.phase = 'opening';
     state.buildT = 0;
+    particles.visible = true;
     document.body.classList.remove('intro');
     if (capFxCtx) capFxCtx.clearRect(0, 0, capFxCanvas.width, capFxCanvas.height);
     capFx = null;
     if (hintEl) hintEl.classList.remove('on');
+
+    // 兜底：4 秒后无论如何都把树显示出来
+    setTimeout(() => {
+      if (state.phase !== 'ready') {
+        state.phase = 'ready';
+        state.buildT = 1;
+        particles.visible = true;
+        if (giftGroup) { giftGroup.visible = false; scene.remove(giftGroup); giftGroup = null; }
+        if (topStar) topStar.visible = true;
+        if (topHalo) topHalo.visible = true;
+        treeDeco.forEach(o => { o.visible = true; });
+      }
+    }, 4000);
   }
   addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') openGift();
