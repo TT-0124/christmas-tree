@@ -214,7 +214,7 @@
     <div class="gp-item">🖐 张开手掌：粒子散开</div>
     <div class="gp-item">☝ 比 1：切换下一张</div>
     <div class="gp-item">👌 OK：照片放大</div>
-    <div class="gp-item">✌ 比 2：照片缩小</div>
+    <div class="gp-item">✌ 比 2：缩小（长按连续）</div>
   </div>
 </div>
 <div id="photoCaption"></div>
@@ -227,8 +227,8 @@
     ✊ 握拳 → 粒子合拢成圣诞树（照片隐藏）<br>
     🖐 <b>五指分开</b> → 粒子散开，露出照片<br>
     👌 <b>OK</b>（拇指食指成圈）→ 照片<b>放大 15%</b>（最大 2.50x）<br>
-    ✌ <b>比 2</b>（食指 + 中指伸出，其余收拢）→ 照片<b>缩小 15%</b>（最小 0.60x）<br>
-    ☝ <b>比 1</b>（只伸食指）→ <b>切换下一张</b>照片<br>
+    ✌ <b>比 2</b>（食指 + 中指伸出，其余收拢）→ 照片<b>缩小 15%</b>，<b>长按可连续缩小</b>（最小 0.60x）<br>
+    ☝ <b>比 1</b>（只伸食指）→ <b>切换下一张</b>照片（左右滑入）<br>
     ↔ 手掌左右移动 → 旋转视角<br>
     <span style="color:#8ea6c8">缩放/切图只在照片显示时生效；每次触发冷却 700ms，手势要变化才会再次触发。</span>
   </p>
@@ -808,7 +808,7 @@ const ZOOM_COOLDOWN = 700;         // 触发冷却 700ms
 let zoomArmed = true;              // 一次手势只触发一档
 let lastZoomAt = 0;
 let pointer = { idx: -1, count: 0 };   // 指向手势命中计数
-let lastNextAt = 0, lastFocusAt = 0;  // 切图 / 放大的冷却
+let lastNextAt = 0, lastFocusAt = 0, lastHoldZoomAt = 0;  // 切图 / 放大的冷却
 const DETECT_INTERVAL = 100;       // 手部检测间隔 100ms
 let handLandmarker = null;
 let lastDetect = 0;
@@ -1013,10 +1013,17 @@ function onHandResults(results) {
       else if (!photosVisible()) $('stPose').textContent = '👌 OK（照片未显示）';
 
     } else if (raw === GEST.TWO) {
-      // 比 2（剪刀手）：缩小照片（仅照片显示时）
-      if (photosVisible() && zoomArmed) { changeZoom(-1); zoomArmed = false; }
-      else if (!photosVisible()) $('stPose').textContent = '✌ 缩小（照片未显示）';
-
+      // 比 2（剪刀手）：缩小照片；按住不放可连续缩小
+      if (!photosVisible()) {
+        $('stPose').textContent = '✌ 缩小（照片未显示）';
+      } else if (zoomArmed) {
+        zoomArmed = false;
+        changeZoom(-1, 0);                     // 第一下立即缩
+        lastHoldZoomAt = performance.now();
+      } else if (performance.now() - lastHoldZoomAt > 320) {
+        changeZoom(-1, 0);                     // 长按持续缩
+        lastHoldZoomAt = performance.now();
+      }
     } else if (raw === GEST.POINT) {
       // index finger only: switch to next photo (no zoom)
       if (!photosVisible()) {
@@ -1164,7 +1171,8 @@ function animate() {
       const bob = Math.sin(now * 0.0008 + u.phase) * 0.18;
       if (u.focus) {
         // 聚焦：飞到镜头前方
-        sp.position.x = lerp(sp.position.x, 0, 0.06);
+        u.slide = lerp(u.slide || 0, 0, 0.10);
+        sp.position.x = lerp(sp.position.x, u.slide, 0.16);
         sp.position.y = lerp(sp.position.y, 3.5 + bob * 0.3, 0.06);
         sp.position.z = lerp(sp.position.z, 10.8, 0.06);
         const fz = 1.12 * state.photoZoom;
@@ -1172,7 +1180,8 @@ function animate() {
         sp.scale.y = lerp(sp.scale.y, fz, 0.06);
       } else {
         const a = u.a + state.rotY * 0.6;
-        sp.position.x = lerp(sp.position.x, Math.cos(a) * u.r, 0.05);
+        u.slide = lerp(u.slide || 0, 0, 0.12);
+        sp.position.x = lerp(sp.position.x, Math.cos(a) * u.r + u.slide, 0.06);
         sp.position.z = lerp(sp.position.z, Math.sin(a) * u.r, 0.05);
         sp.position.y = lerp(sp.position.y, u.baseY + bob, 0.05);
       }
@@ -1318,19 +1327,25 @@ function updateZoomLabel() {
 }
 
 function applyPhotoScale() {
-  // 所有照片精灵按当前缩放统一放大/缩小（聚焦的那张在动画里另算）
+  // 只有“当前这张”（focus）跟随缩放；其他照片保持原始大小，不跟着变
+  const base = 0.78;
   for (const sp of photoSprites) {
-    const u = sp.userData;
-    if (u.focus) continue;
-    const base = 0.78 * state.photoZoom;
+    if (sp.userData.focus) continue;   // 聚焦这张的大小在动画里单独算
     sp.scale.set(base, base, 1);
   }
 }
 
+/* 当前正在展示（放大）的那张照片 */
+function activePhoto() {
+  return state.photos.find(p => p.sprite.userData.focus) || null;
+}
+
 /* dir = +1 放大 / -1 缩小；带冷却与边界判断 */
-function changeZoom(dir) {
+function changeZoom(dir, gap) {
   const now = performance.now();
-  if (now - lastZoomAt < ZOOM_COOLDOWN) return false;
+  const minGap = (gap === undefined ? ZOOM_COOLDOWN : gap);
+  if (now - lastZoomAt < minGap) return false;
+  if (!activePhoto()) { toast('先用 ☝ 比 1 选一张照片'); return false; }
 
   const next = clamp(state.photoZoom * (1 + dir * ZOOM_STEP), ZOOM_MIN, ZOOM_MAX);
   if (Math.abs(next - state.photoZoom) < 1e-4) {
@@ -1383,12 +1398,28 @@ function hideCaption() {
 /* 切换下一张照片（带缩放回弹动画） */
 function nextPhoto() {
   if (!state.photos.length) { toast('还没有照片，请先「导入照片」'); return; }
-  state.photoIdx = (state.photoIdx + 1) % state.photos.length;
-  state.photos.forEach((p, i) => { p.sprite.userData.focus = (i === state.photoIdx); });
-  // 触发出场动画
-  const sp = state.photos[state.photoIdx].sprite;
-  sp.scale.set(0.2, 0.2, 1);
-  toast('下一张：' + (state.photoIdx + 1) + ' / ' + state.photos.length);
+
+  const prev = state.photoIdx;
+  const next = (prev + 1) % state.photos.length;
+
+  // 旧的向左滑出，新的从右侧滑入（翻页感）
+  const prevSp = state.photos[prev] && state.photos[prev].sprite;
+  if (prevSp && prev !== next) {
+    prevSp.userData.focus = false;
+    prevSp.userData.slide = -9;
+    prevSp.scale.set(0.78, 0.78, 1);
+  }
+
+  state.photoIdx = next;
+  state.photos.forEach((p, i) => { p.sprite.userData.focus = (i === next); });
+
+  const sp = state.photos[next].sprite;
+  sp.userData.slide = 9;          // 从右边进来
+  sp.scale.set(0.25, 0.25, 1);
+  state.photoZoom = 1;            // 新照片从 1.00x 开始
+  updateZoomLabel();
+
+  toast('下一张：' + (next + 1) + ' / ' + state.photos.length);
   updatePhotoIdxLabel();
 }
 
