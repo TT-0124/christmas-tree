@@ -137,8 +137,8 @@
   }
   #photoCaption {
     position: fixed; left: 50%; top: 71%; transform: translateX(-50%);
-    z-index: 8; font-size: 31px; letter-spacing: .30em; font-weight: 300;
-    font-family: "Microsoft YaHei Light", "PingFang SC", "Hiragino Sans GB", "Segoe UI Light", sans-serif;
+    z-index: 8; font-size: 34px; letter-spacing: .26em; font-weight: 400;
+    font-family: "Songti SC", "STSong", "SimSun", "宋体", "Source Han Serif SC", serif;
     color: #fff6dd; text-shadow: 0 0 18px rgba(255,215,140,.50), 0 1px 6px rgba(0,0,0,.65);
     opacity: 0; transition: opacity .35s; pointer-events: none; white-space: nowrap;
     padding: 6px 20px; border-radius: 999px;
@@ -199,6 +199,7 @@
   <button class="btn" id="btnZoomIn">🔍+ 放大照片</button>
   <button class="btn" id="btnZoomOut">🔍− 缩小照片</button>
   <button class="btn" id="btnCaption">✏ 改文字</button>
+  <button class="btn" id="btnDel">🗑 删除照片</button>
   <button class="btn" id="btnHelp">? 使用说明</button>
 </div>
 
@@ -757,7 +758,7 @@ function addPhotoTexture(img) {
 
   const mat = new THREE.SpriteMaterial({
     map: tex, transparent: true, opacity: 0, depthWrite: false,
-    blending: THREE.NormalBlending
+    blending: THREE.NormalBlending, toneMapped: false, color: 0xffffff
   });
   const sp = new THREE.Sprite(mat);
   const base = 0.78;
@@ -787,6 +788,35 @@ function addPhotoTexture(img) {
   }
 }
 
+/* 删除某张照片（上传错了可以删） */
+function deletePhoto(idx) {
+  if (idx < 0 || idx >= state.photos.length) return;
+  const p = state.photos[idx];
+  const sp = p.sprite;
+
+  photoGroup.remove(sp);
+  if (sp.material.map) sp.material.map.dispose();
+  sp.material.dispose();
+
+  const k = photoSprites.indexOf(sp);
+  if (k >= 0) photoSprites.splice(k, 1);
+  state.photos.splice(idx, 1);
+
+  if (!state.photos.length) {
+    state.photoIdx = 0;
+    state.captionOn = false;
+    hideCaption();
+  } else {
+    if (state.photoIdx >= state.photos.length) state.photoIdx = state.photos.length - 1;
+    state.photos.forEach((q, i2) => { q.sprite.userData.focus = (i2 === state.photoIdx); });
+    typeCaption(state.photos[state.photoIdx].caption || state.caption);
+  }
+
+  updatePhotoIdxLabel();
+  renderPhotoStrip();
+  toast('已删除 1 张照片，剩 ' + state.photos.length + ' 张');
+}
+
 function renderPhotoStrip() {
   let strip = $('photoStrip');
   if (!strip) {
@@ -800,7 +830,8 @@ function renderPhotoStrip() {
     const im = document.createElement('img');
     im.src = p.img.src;
     im.style.cssText = 'width:40px;height:40px;object-fit:cover;border-radius:7px;border:1px solid rgba(120,170,255,.45);cursor:pointer;opacity:.86;transition:.2s';
-    im.title = '点击：照片置顶展示';
+    im.title = '点击：照片置顶展示（右键可删除）';
+    im.oncontextmenu = (e) => { e.preventDefault(); deletePhoto(i); };
     im.onclick = () => {
       // 点击缩略图 → 让这张照片飞到镜头前
       const sp = p.sprite;
@@ -1402,6 +1433,11 @@ $('btnCam').onclick = async () => {
 
 $('btnZoomIn').onclick = () => { if (!photosVisible()) { toast('先张开手掌让照片显示'); return; } changeZoom(+1); };
 $('btnZoomOut').onclick = () => { if (!photosVisible()) { toast('先张开手掌让照片显示'); return; } changeZoom(-1); };
+$('btnDel').onclick = () => {
+  if (!state.photos.length) { toast('还没有照片可删'); return; }
+  deletePhoto(state.photoIdx);
+};
+
 $('btnCaption').onclick = () => {
   const v = prompt('照片下方显示的文字：', state.caption);
   if (v !== null && v.trim()) {
@@ -1590,7 +1626,7 @@ function typeCaption(text) {
   const oy = rect.top - pad;
 
   const pts = [];
-  const step = 3;
+  const step = 2;
   for (let y = 0; y < off.height; y += step) {
     for (let x = 0; x < off.width; x += step) {
       if (data[(y * off.width + x) * 4 + 3] > 120) {
@@ -1633,7 +1669,7 @@ function drawCapFx() {
     const tx2 = p.sx + (p.tx - p.sx) * Math.max(0, e - 0.22);
     const ty2 = p.sy + (p.ty - p.sy) * Math.max(0, e - 0.22);
     capFxCtx.globalAlpha = 0.45 * fade * (1 - k * 0.5);
-    capFxCtx.strokeStyle = '#ffffff';
+    capFxCtx.strokeStyle = '#fff2d8';
     capFxCtx.lineWidth = 1.2;
     capFxCtx.beginPath();
     capFxCtx.moveTo(tx2, ty2);
@@ -1642,9 +1678,9 @@ function drawCapFx() {
 
     // 粒子本体
     capFxCtx.globalAlpha = 0.95 * fade;
-    capFxCtx.fillStyle = '#ffffff';
+    capFxCtx.fillStyle = '#fff6e0';
     capFxCtx.beginPath();
-    capFxCtx.arc(x, y, 1.25, 0, 6.2832);
+    capFxCtx.arc(x, y, 1.15, 0, 6.2832);
     capFxCtx.fill();
   }
 
@@ -2018,7 +2054,7 @@ function initSceneWith(libs) {
   composer.renderTarget1.samples = 4;
   composer.renderTarget2.samples = 4;
   composer.addPass(new RenderPass(scene, camera));
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.62, 0.32);
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.42, 0.55, 0.52);
   composer.addPass(bloomPass);
 
   clock = new THREE.Clock();
