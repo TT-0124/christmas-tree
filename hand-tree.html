@@ -131,6 +131,15 @@
   #glowCount { flex: 1; height: 3px; accent-color: #ffd76a; cursor: pointer; }
   #glowCountVal { font-size: 10px; color: #ffd76a; width: 26px; text-align: right; }
 
+  #giftHint {
+    position: fixed; left: 50%; top: 14%; transform: translateX(-50%);
+    z-index: 9; display: flex; flex-direction: column; align-items: center; gap: 8px;
+    font-size: 30px; color: #ffd9ec; letter-spacing: .3em; cursor: pointer;
+    opacity: 0; transition: opacity .4s; pointer-events: none;
+    text-shadow: 0 0 20px rgba(255,150,200,.6);
+  }
+  #giftHint.on { opacity: 1; pointer-events: auto; }
+  #giftHint span { font-size: 15px; letter-spacing: .3em; color: #ffd76a; }
   #captionFx {
     position: fixed; inset: 0; width: 100%; height: 100%;
     z-index: 9; pointer-events: none;
@@ -254,6 +263,7 @@
   </div>
   </div>
 </div>
+<div id="giftHint">🎁<span>点 击 拆 开 礼 盒</span></div>
 <canvas id="captionFx"></canvas>`r`n<div id="photoCaption">圣诞节快乐，子怡</div>
 
 <div id="help">
@@ -629,6 +639,17 @@ function buildParticles() {
   g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
   g.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
   g.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
+
+  // 开场起点：树底下方一圈，向上汇入
+  const rise = new Float32Array(N * 3);
+  for (let k2 = 0; k2 < N; k2++) {
+    const ang = Math.random() * Math.PI * 2;
+    const rad = Math.random() * 3.4;
+    rise[k2 * 3] = Math.cos(ang) * rad;
+    rise[k2 * 3 + 1] = -7.5 - Math.random() * 5.0;
+    rise[k2 * 3 + 2] = Math.sin(ang) * rad;
+  }
+  g.setAttribute('aRise', new THREE.BufferAttribute(rise, 3));
   g.setDrawRange(0, N);
   return g;
 }
@@ -716,6 +737,7 @@ function onResize() {
 let photoGroup = null;   // 在 initSceneWith() 里创建（此时 THREE 已加载）
 let photoGlow = null;    // 放大照片周围的光粒子
 let treeDeco = [];       // 树上的装饰球 + 树下礼物盒
+let giftGroup = null;    // 开场礼盒
 let photoSprites = [];
 
 /* 把任意图片裁成 512×512 的圆角卡片，带暖色描边（避免生硬的方图） */
@@ -1387,14 +1409,61 @@ function animate() {
     // 粒子写字
     drawCapFx();
 
-    // 装饰球 / 礼物盒：散开时淡出
+    // —— 开场礼盒 / 粒子升起
+    if (giftGroup) {
+      if (state.phase === 'intro') {
+        giftGroup.rotation.y += dt * 0.35;
+        giftGroup.position.y = 2.75 + Math.sin(now * 0.0016) * 0.10;
+        const s2 = 0.62 * (1 + Math.sin(now * 0.0022) * 0.02);
+        giftGroup.scale.set(s2, s2, s2);
+      } else if (state.phase === 'opening') {
+        state.buildT = Math.min(1, state.buildT + dt / 2.4);
+        const t2 = state.buildT;
+
+        // 盖子飞起 + 盒体淡出
+        const lid2 = giftGroup.userData.lid;
+        if (lid2) {
+          lid2.position.y = 0.05 + t2 * 3.2;
+          lid2.rotation.z = t2 * 0.6;
+        }
+        giftGroup.rotation.y += dt * 0.6;
+        if (t2 > 0.15) particles.visible = true;
+
+        const op = Math.max(0, 1 - t2 * 2.2);
+        giftGroup.traverse(o => {
+          if (o.material) { o.material.transparent = true; o.material.opacity = op; o.material.needsUpdate = true; }
+        });
+
+        if (t2 >= 1) {
+          state.phase = 'ready';
+          giftGroup.visible = false;
+          scene.remove(giftGroup);
+          giftGroup = null;
+          if (topStar) topStar.visible = true;
+          if (topHalo) topHalo.visible = true;
+          treeDeco.forEach(o => { o.visible = true; });
+        }
+      }
+    }
+
+    if (material && material.uniforms.uBuild) {
+      material.uniforms.uBuild.value = state.phase === 'intro' ? 0 : state.buildT;
+    }
+
+    // 装饰球 / 礼物盒：散开时淡出；开场礼盒阶段不显示
     if (treeDeco.length) {
-      const op = Math.max(0, 1 - state.morph * 1.15);
-      for (const o of treeDeco) {
-        if (!o.material) continue;
-        o.material.transparent = true;
-        o.material.opacity = op;
-        o.visible = op > 0.02;
+      const introHide = (state.phase === 'intro') ||
+                        (state.phase === 'opening' && state.buildT < 0.55);
+      if (introHide) {
+        for (const o of treeDeco) o.visible = false;
+      } else {
+        const op = Math.max(0, 1 - state.morph * 1.15);
+        for (const o of treeDeco) {
+          if (!o.material) continue;
+          o.material.transparent = true;
+          o.material.opacity = op;
+          o.visible = op > 0.02;
+        }
       }
     }
 
@@ -1981,6 +2050,7 @@ function initSceneWith(libs) {
     fragmentShader: FRAG,
     uniforms: {
       uMorph: { value: 0 },
+      uBuild: { value: 0 },
       uTime: { value: 0 },
       uPixelRatio: { value: Math.min(devicePixelRatio, 2) }
     },
@@ -2104,6 +2174,49 @@ function initSceneWith(libs) {
     }
   })();
 
+  // —— 开场礼盒（点击后打开，粒子从下往上长成树）
+  (function addGiftBox() {
+    giftGroup = new THREE.Group();
+    giftGroup.position.set(0, 2.75, 9.4);
+    giftGroup.scale.setScalar(0.62);
+
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0xff5f8a, metalness: 0.55, roughness: 0.28, transparent: true,
+      emissive: 0xff3b6b, emissiveIntensity: 0.35
+    });
+    const lidMat = new THREE.MeshStandardMaterial({
+      color: 0x9a7bff, metalness: 0.6, roughness: 0.25, transparent: true,
+      emissive: 0x7b5cff, emissiveIntensity: 0.35
+    });
+    const ribbonMat = new THREE.MeshStandardMaterial({
+      color: 0xffe3f2, metalness: 0.4, roughness: 0.35, transparent: true,
+      emissive: 0xffd0e8, emissiveIntensity: 0.25
+    });
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.9, 2.6), bodyMat);
+    body.position.y = -0.95;
+    giftGroup.add(body);
+
+    giftGroup.userData.lid = new THREE.Group();
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.42, 2.75), lidMat);
+    giftGroup.userData.lid.add(lid);
+    giftGroup.userData.lid.position.y = 0.05;
+    giftGroup.add(giftGroup.userData.lid);
+
+    // 丝带
+    const rb1 = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.95, 2.66), ribbonMat);
+    rb1.position.y = -0.95;
+    const rb2 = new THREE.Mesh(new THREE.BoxGeometry(2.66, 1.95, 0.34), ribbonMat);
+    rb2.position.y = -0.95;
+    giftGroup.add(rb1, rb2);
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.10, 8, 18), ribbonMat);
+    bow.position.set(0, 0.34, 0);
+    bow.rotation.x = Math.PI / 2;
+    giftGroup.add(bow);
+
+    scene.add(giftGroup);
+  })();
+
   // 照片组（此时 THREE 已就绪）
   photoGroup = new THREE.Group();
   scene.add(photoGroup);
@@ -2218,6 +2331,30 @@ function initSceneWith(libs) {
       }
     } catch (e) {}
   })();
+
+  // —— 开场：礼盒待点击
+  state.phase = 'intro';
+  state.buildT = 0;
+  particles.visible = false;
+  if (topStar) topStar.visible = false;
+  if (topHalo) topHalo.visible = false;
+  treeDeco.forEach(o => { o.visible = false; });
+
+  const hintEl = $('giftHint');
+  if (hintEl) hintEl.classList.add('on');
+
+  function openGift() {
+    if (state.phase !== 'intro') return;
+    state.phase = 'opening';
+    state.buildT = 0;
+    if (hintEl) hintEl.classList.remove('on');
+  }
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') openGift();
+  });
+  const canvasEl = renderer.domElement;
+  canvasEl.addEventListener('pointerdown', openGift);
+  if (hintEl) hintEl.addEventListener('pointerdown', openGift);
 
   // 启动渲染
   updateZoomLabel();
