@@ -135,6 +135,11 @@
   body.intro #toolbar, body.intro #state, body.intro #gPanel, body.intro #zoomInfo,
   body.intro #camBox, body.intro #photoStrip, body.intro #brand,
   body.intro #gestureTip { display: none !important; }
+  #errBar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 99999;
+    background: rgba(120,0,0,.85); color: #ffd9d9; font: 12px/1.5 Consolas, monospace;
+    padding: 6px 10px; white-space: pre-wrap; display: none; max-height: 30vh; overflow: auto;
+  }
   #giftHint {
     position: fixed; left: 50%; top: 27%; transform: translateX(-50%);
     z-index: 9; display: flex; flex-direction: column; align-items: center; gap: 8px;
@@ -197,6 +202,25 @@
 
 <canvas id="sky"></canvas>
 <div id="gl"></div>
+<script>
+/* 把 JS 报错显示在页面底部，方便现场排查 */
+window.addEventListener('error', function (e) {
+  try {
+    var el = document.getElementById('errBar');
+    if (!el) return;
+    el.style.display = 'block';
+    el.textContent += '[错误] ' + (e.message || e.error) + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno + '\n';
+  } catch (_) {}
+});
+window.addEventListener('unhandledrejection', function (e) {
+  try {
+    var el = document.getElementById('errBar');
+    if (!el) return;
+    el.style.display = 'block';
+    el.textContent += '[Promise] ' + (e.reason && (e.reason.message || e.reason)) + '\n';
+  } catch (_) {}
+});
+</script>
 <div id="vignette"></div>
 
 <div id="brand">
@@ -213,6 +237,7 @@
   <button class="btn" id="btnZoomOut">🔍− 缩小照片</button>
   <button class="btn" id="btnCaption">✏ 改文字</button>
   <button class="btn" id="btnDel">🗑 删除照片</button>
+  <button class="btn" id="btnForceTree">🎄 直接显示树</button>
   <button class="btn" id="btnHelp">? 使用说明</button>
 </div>
 
@@ -267,6 +292,7 @@
   </div>
   </div>
 </div>
+<div id="errBar"></div>
 <div id="giftHint">🎁<span>点 击 拆 开 礼 盒</span></div>
 <canvas id="captionFx"></canvas>`r`n<div id="photoCaption">圣诞节快乐，子怡</div>
 
@@ -1679,6 +1705,20 @@ const cnt = $('glowCount'), lv = $('glowCountVal');
   }
 })();
 
+$('btnForceTree').onclick = () => {
+  state.phase = 'ready';
+  state.buildT = 1;
+  document.body.classList.remove('intro');
+  if (particles) { particles.visible = true; particles.position.y = 0; }
+  if (giftGroup) { giftGroup.visible = false; scene.remove(giftGroup); giftGroup = null; }
+  if (topStar) topStar.visible = true;
+  if (topHalo) topHalo.visible = true;
+  treeDeco.forEach(o => { o.visible = true; });
+  const hEl = $('giftHint'); if (hEl) hEl.classList.remove('on');
+  toast('已直接显示圣诞树');
+};
+
+$('btnHelp').onclick = () => $('help').classList.add('show');
 $('btnHelp').onclick = () => $('help').classList.add('show');
 $('helpClose').onclick = () => $('help').classList.remove('show');
 
@@ -2382,6 +2422,7 @@ const hintEl = $('giftHint');
   });
   const canvasEl = renderer.domElement;
   canvasEl.addEventListener('pointerdown', openGift);
+  document.addEventListener('pointerdown', openGift, true);
   if (hintEl) hintEl.addEventListener('pointerdown', openGift);
 
   // 启动渲染
