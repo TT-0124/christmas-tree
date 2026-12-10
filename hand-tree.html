@@ -1454,16 +1454,6 @@ function animate() {
       }
     }
 
-    // 粒子整体从下方升起（不依赖任何逐点属性，最稳）
-    if (particles) {
-      const targetY = (state.phase === 'intro') ? -9 : 0;
-      particles.position.y = lerp(particles.position.y, targetY, 1 - Math.pow(0.02, dt));
-    }
-
-    if (material && material.uniforms.uBuild) {
-      material.uniforms.uBuild.value = state.phase === 'intro' ? 0 : state.buildT;
-    }
-
     // 装饰球 / 礼物盒：散开时淡出；开场礼盒阶段不显示
     if (treeDeco.length) {
       const introHide = (state.phase === 'intro') ||
@@ -2367,26 +2357,25 @@ const hintEl = $('giftHint');
 
   function openGift() {
     if (state.phase !== 'intro') return;
-    state.phase = 'opening';
-    state.buildT = 0;
+    state.phase = 'ready';           // 直接成树，不做升起动画（最稳）
+    state.buildT = 1;
     particles.visible = true;
+    particles.position.y = 0;
     document.body.classList.remove('intro');
+
+    if (giftGroup) {
+      giftGroup.visible = false;
+      scene.remove(giftGroup);
+      giftGroup = null;
+    }
+    if (topStar) topStar.visible = true;
+    if (topHalo) topHalo.visible = true;
+    treeDeco.forEach(o => { o.visible = true; });
+
     if (capFxCtx) capFxCtx.clearRect(0, 0, capFxCanvas.width, capFxCanvas.height);
     capFx = null;
     if (hintEl) hintEl.classList.remove('on');
-
-    // 兜底：4 秒后无论如何都把树显示出来
-    setTimeout(() => {
-      if (state.phase !== 'ready') {
-        state.phase = 'ready';
-        state.buildT = 1;
-        particles.visible = true;
-        if (giftGroup) { giftGroup.visible = false; scene.remove(giftGroup); giftGroup = null; }
-        if (topStar) topStar.visible = true;
-        if (topHalo) topHalo.visible = true;
-        treeDeco.forEach(o => { o.visible = true; });
-      }
-    }, 4000);
+    toast('🎄 圣诞快乐');
   }
   addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') openGift();
