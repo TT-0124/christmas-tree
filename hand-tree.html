@@ -131,13 +131,18 @@
   #glowCount { flex: 1; height: 3px; accent-color: #ffd76a; cursor: pointer; }
   #glowCountVal { font-size: 10px; color: #ffd76a; width: 26px; text-align: right; }
 
+  #captionFx {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    z-index: 9; pointer-events: none;
+  }
   #photoCaption {
     position: fixed; left: 50%; top: 71%; transform: translateX(-50%);
-    z-index: 8; font-size: 30px; letter-spacing: .22em; font-weight: 600;
-    color: #fff3c4; text-shadow: 0 0 22px rgba(255,200,90,.65), 0 2px 10px rgba(0,0,0,.8);
+    z-index: 8; font-size: 31px; letter-spacing: .30em; font-weight: 300;
+    font-family: "Microsoft YaHei Light", "PingFang SC", "Hiragino Sans GB", "Segoe UI Light", sans-serif;
+    color: #fff6dd; text-shadow: 0 0 18px rgba(255,215,140,.50), 0 1px 6px rgba(0,0,0,.65);
     opacity: 0; transition: opacity .35s; pointer-events: none; white-space: nowrap;
     padding: 6px 20px; border-radius: 999px;
-    background: rgba(6,10,20,.45); border: 1px solid rgba(255,215,120,.28);
+    background: rgba(6,10,20,.28); border: 1px solid rgba(255,215,120,.18);
     backdrop-filter: blur(4px);
   }
   #photoCaption.on { opacity: 1; }
@@ -244,7 +249,7 @@
   </div>
   </div>
 </div>
-<div id="photoCaption">圣诞节快乐，子怡</div>
+<canvas id="captionFx"></canvas>`r`n<div id="photoCaption">圣诞节快乐，子怡</div>
 
 <div id="help">
   <div class="close" id="helpClose">✕</div>
@@ -1226,6 +1231,9 @@ function animate() {
       }
     }
 
+    // 粒子写字
+    drawCapFx();
+
     // 装饰球 / 礼物盒：散开时淡出
     if (treeDeco.length) {
       const op = Math.max(0, 1 - state.morph * 1.15);
@@ -1539,19 +1547,121 @@ function photoScreenOf(sp) {
 
 /* 放大并居中显示某张照片，同时显示下方文字 */
 let captionTimer = null;
+
+/* —— 粒子写字：文字先被白色粒子“扫”出来，再淡入细体文字 —— */
+const capFxCanvas = document.getElementById('captionFx');
+const capFxCtx = capFxCanvas ? capFxCanvas.getContext('2d') : null;
+let capFx = null;
+
+function sizeCapFx() {
+  if (!capFxCanvas) return;
+  capFxCanvas.width = innerWidth;
+  capFxCanvas.height = innerHeight;
+}
+sizeCapFx();
+addEventListener('resize', sizeCapFx);
+
 function typeCaption(text) {
   const el = $('photoCaption');
-  if (!el) return;
+  if (!el || !capFxCtx) return;
+
   clearInterval(captionTimer);
-  el.textContent = '';
-  el.classList.add('on');
-  let i = 0;
-  captionTimer = setInterval(() => {
-    el.textContent = text.slice(0, ++i);
-    if (i >= text.length) clearInterval(captionTimer);
-  }, 110);
+  el.textContent = text;
+  el.classList.remove('on');          // 先藏起来，等粒子写完再淡入
+
+  // 用离屏 canvas 把字画出来，采样像素点作为粒子目标
+  const rect = el.getBoundingClientRect();
+  const cs = getComputedStyle(el);
+  const fs = parseFloat(cs.fontSize) || 31;
+  const pad = 40;
+
+  const off = document.createElement('canvas');
+  off.width = Math.max(120, Math.ceil(rect.width) + pad * 2);
+  off.height = Math.max(60, Math.ceil(rect.height) + pad * 2);
+  const octx = off.getContext('2d');
+  octx.font = cs.fontWeight + ' ' + fs + 'px ' + cs.fontFamily;
+  octx.fillStyle = '#fff';
+  octx.textAlign = 'center';
+  octx.textBaseline = 'middle';
+  octx.fillText(text, off.width / 2, off.height / 2);
+
+  const data = octx.getImageData(0, 0, off.width, off.height).data;
+  const ox = rect.left - pad;
+  const oy = rect.top - pad;
+
+  const pts = [];
+  const step = 3;
+  for (let y = 0; y < off.height; y += step) {
+    for (let x = 0; x < off.width; x += step) {
+      if (data[(y * off.width + x) * 4 + 3] > 120) {
+        pts.push({
+          tx: ox + x,
+          ty: oy + y,
+          // 从左侧飞入：起点在目标左边 260~640px，竖直略微散开
+          sx: ox + x - (260 + Math.random() * 380),
+          sy: oy + y + (Math.random() - 0.5) * 46,
+          delay: Math.random() * 0.28,
+          dur: 0.42 + Math.random() * 0.26
+        });
+      }
+    }
+  }
+
+  capFx = { pts, t0: performance.now(), shown: false, fade: 1 };
 }
 
+/* 每帧绘制粒子（在 animate 里调用） */
+function drawCapFx() {
+  if (!capFx || !capFxCtx) return;
+  const t = (performance.now() - capFx.t0) / 1000;
+  const W = capFxCanvas.width, H = capFxCanvas.height;
+
+  capFxCtx.clearRect(0, 0, W, H);
+  capFxCtx.globalCompositeOperation = 'lighter';
+
+  // 后半段整体淡出
+  const fade = t > 1.15 ? Math.max(0, 1 - (t - 1.15) / 0.55) : 1;
+
+  for (const p of capFx.pts) {
+    const k = Math.min(1, Math.max(0, (t - p.delay) / p.dur));
+    if (k <= 0) continue;
+    const e = 1 - Math.pow(1 - k, 3);
+    const x = p.sx + (p.tx - p.sx) * e;
+    const y = p.sy + (p.ty - p.sy) * e + Math.sin(k * Math.PI) * -10;
+
+    // 拖尾
+    const tx2 = p.sx + (p.tx - p.sx) * Math.max(0, e - 0.22);
+    const ty2 = p.sy + (p.ty - p.sy) * Math.max(0, e - 0.22);
+    capFxCtx.globalAlpha = 0.45 * fade * (1 - k * 0.5);
+    capFxCtx.strokeStyle = '#ffffff';
+    capFxCtx.lineWidth = 1.2;
+    capFxCtx.beginPath();
+    capFxCtx.moveTo(tx2, ty2);
+    capFxCtx.lineTo(x, y);
+    capFxCtx.stroke();
+
+    // 粒子本体
+    capFxCtx.globalAlpha = 0.95 * fade;
+    capFxCtx.fillStyle = '#ffffff';
+    capFxCtx.beginPath();
+    capFxCtx.arc(x, y, 1.25, 0, 6.2832);
+    capFxCtx.fill();
+  }
+
+  capFxCtx.globalAlpha = 1;
+  capFxCtx.globalCompositeOperation = 'source-over';
+
+  // 粒子基本落位后，显示细体文字
+  if (!capFx.shown && t > 1.0) {
+    const el = $('photoCaption');
+    if (el) el.classList.add('on');
+    capFx.shown = true;
+  }
+  if (t > 1.78) {
+    capFxCtx.clearRect(0, 0, W, H);
+    capFx = null;
+  }
+}
 function focusPhoto(i) {
   if (i < 0 || i >= state.photos.length) return;
   state.photoIdx = i;
@@ -1634,6 +1744,8 @@ function toast(msg) {
    ------------------------------------------------------------------------- */
 /* 测试钩子（不影响正常使用；方便自动化验证手势） */
 window.__treeTest = {
+  typeCap: (t) => typeCaption(t),
+  capOn: () => capFx !== null,
   addPhoto: addPhotoTexture,
   focusPhoto,
   hideCaption,
