@@ -246,8 +246,8 @@
   </div>
   <div class="gp-title" style="margin-top:10px">照片大小</div>
   <div class="gp-ctl">
-    <input type="range" id="photoSize" min="1" max="3.2" step="0.1" value="1.9">
-    <span id="photoSizeVal">1.9</span>
+    <input type="range" id="photoSize" min="0.8" max="2.4" step="0.1" value="1.5">
+    <span id="photoSizeVal">1.5</span>
   </div>  <div class="gp-ctl">
     <input type="range" id="glowCount" min="120" max="640" step="20" value="320">
     <span id="glowCountVal">320</span>
@@ -720,7 +720,39 @@ let photoSprites = [];
 
 /* 把任意图片裁成 512×512 的圆角卡片，带暖色描边（避免生硬的方图） */
 function roundPhoto(img) {
-  return img;   // 保持原图：不裁切、不加圆角、不加描边
+  const S = 512, R = 46;
+  const c = document.createElement("canvas");
+  c.width = c.height = S;
+  const x = c.getContext("2d");
+
+  // 居中裁切成正方形
+  const ar = img.width / img.height;
+  let sw = img.width, sh = img.height, sx = 0, sy = 0;
+  if (ar > 1) { sw = img.height; sx = (img.width - img.height) / 2; }
+  else { sh = img.width; sy = (img.height - img.width) / 2; }
+
+  x.save();
+  x.beginPath();
+  x.moveTo(R, 0); x.lineTo(S - R, 0); x.quadraticCurveTo(S, 0, S, R);
+  x.lineTo(S, S - R); x.quadraticCurveTo(S, S, S - R, S);
+  x.lineTo(R, S); x.quadraticCurveTo(0, S, 0, S - R);
+  x.lineTo(0, R); x.quadraticCurveTo(0, 0, R, 0);
+  x.closePath();
+  x.clip();
+  x.drawImage(img, sx, sy, sw, sh, 0, 0, S, S);
+  x.restore();
+
+  // 暖色描边
+  x.beginPath();
+  x.moveTo(R, 3); x.lineTo(S - R, 3); x.quadraticCurveTo(S - 3, 3, S - 3, R);
+  x.lineTo(S - 3, S - R); x.quadraticCurveTo(S - 3, S - 3, S - R, S - 3);
+  x.lineTo(R, S - 3); x.quadraticCurveTo(3, S - 3, 3, S - R);
+  x.lineTo(3, R); x.quadraticCurveTo(3, 3, R, 3);
+  x.closePath();
+  x.strokeStyle = "rgba(255,235,180,.88)";
+  x.lineWidth = 6;
+  x.stroke();
+  return c;
 }
 /* 每张照片自动分配一条不同的圣诞祝福语 */
 const BLESSINGS = [
@@ -737,7 +769,7 @@ let blessingCursor = 0;
 
 function addPhotoTexture(img) {
   // 保持原图：直接使用原图贴图，不裁切 / 不描边 / 不发光
-  const tex = new THREE.Texture(img);
+  const tex = new THREE.CanvasTexture(roundPhoto(img));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   tex.minFilter = THREE.LinearFilter;
@@ -792,6 +824,13 @@ function showCaptionUnderPhoto(i) {
   const p = state.photos[i];
   if (!p) return;
   const sp = p.sprite;
+
+  if (sp.userData.focus) {
+    // 放大居中时：文字固定在屏幕中下方
+    typeCaption(p.caption || state.caption, innerWidth / 2, innerHeight * 0.79);
+    return;
+  }
+
   const v = new THREE.Vector3();
   sp.getWorldPosition(v);
   v.project(camera);
@@ -1254,11 +1293,29 @@ function animate() {
     particles.rotation.y = state.rotY;
     particles.rotation.x = state.morph * 0.06;
 
-    // 照片：散开时出现；位置固定，不漂移、不缩放、不发光
+    // 照片：散开时浮现；聚焦的那张飞到镜头前（带滑入动画）
     for (const sp of photoSprites) {
       const u = sp.userData;
       const appear = smoothstep(0.25, 0.85, state.morph);
-      sp.material.opacity = appear * (u.focus ? 1 : 0.92);
+      sp.material.opacity = appear * (u.focus ? 1 : 0.78);
+
+      const bob = Math.sin(now * 0.0008 + (u.phase || 0)) * 0.18;
+
+      if (u.focus) {
+        stepSlide(u, dt);
+        sp.position.x = lerp(sp.position.x, u.slide || 0, 0.12);
+        sp.position.y = lerp(sp.position.y, 3.5 + bob * 0.3, 0.08);
+        sp.position.z = lerp(sp.position.z, 9.6, 0.08);
+        const fz = (state.photoBase || 1.5) * 1.05 * state.photoZoom;
+        sp.scale.x = lerp(sp.scale.x, fz, 0.08);
+        sp.scale.y = lerp(sp.scale.y, fz, 0.08);
+      } else {
+        stepSlide(u, dt);
+        const a = u.a + state.rotY * 0.6;
+        sp.position.x = lerp(sp.position.x, Math.cos(a) * u.r + (u.slide || 0), 0.06);
+        sp.position.z = lerp(sp.position.z, Math.sin(a) * u.r, 0.05);
+        sp.position.y = lerp(sp.position.y, u.baseY + bob, 0.05);
+      }
     }
     // 粒子写字
     drawCapFx();
