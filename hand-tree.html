@@ -777,7 +777,7 @@ function addPhotoTexture(img) {
 
   const mat = new THREE.SpriteMaterial({
     map: tex, transparent: true, opacity: 0, depthWrite: false,
-    blending: THREE.NormalBlending, toneMapped: false, color: 0xffffff
+    blending: THREE.NormalBlending, toneMapped: true, color: 0xdedede
   });
   const sp = new THREE.Sprite(mat);
 
@@ -1334,7 +1334,7 @@ function animate() {
     // 放大照片周围的光粒子（边框 / 心形两种形状）
     if (photoGlow) {
       const act = activePhoto();
-      if (false && act && state.morph > 0.3) {
+      if (act && state.morph > 0.3) {
         const sp = act.sprite;
         photoGlow.visible = true;
         photoGlow.position.copy(sp.position);
@@ -2119,7 +2119,7 @@ function initSceneWith(libs) {
   composer.renderTarget1.samples = 4;
   composer.renderTarget2.samples = 4;
   composer.addPass(new RenderPass(scene, camera));
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.40, 0.50, 0.62);
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.36, 0.45, 0.95);
   composer.addPass(bloomPass);
 
   clock = new THREE.Clock();
