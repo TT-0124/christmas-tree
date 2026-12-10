@@ -244,7 +244,11 @@
     <button class="mini on" id="glowGold">金色</button>
     <button class="mini" id="glowPink">粉紫</button>
   </div>
+  <div class="gp-title" style="margin-top:10px">照片大小</div>
   <div class="gp-ctl">
+    <input type="range" id="photoSize" min="1" max="3.2" step="0.1" value="1.9">
+    <span id="photoSizeVal">1.9</span>
+  </div>  <div class="gp-ctl">
     <input type="range" id="glowCount" min="120" max="640" step="20" value="320">
     <span id="glowCountVal">320</span>
   </div>
@@ -747,7 +751,7 @@ function addPhotoTexture(img) {
 
   // 按原图宽高比显示，大小固定
   const aspect = (img.width || 1) / (img.height || 1);
-  const base = 1.15;
+  const base = state.photoBase || 1.9;
   sp.scale.set(base * aspect, base, 1);
 
   const i = state.photos.length;
@@ -756,7 +760,7 @@ function addPhotoTexture(img) {
 
   // 固定位置，不做任何漂移 / 旋转 / 缩放动画
   sp.position.set(Math.cos(a) * r, 3.4 + ((i * 0.6) % 2) * 0.5, Math.sin(a) * r);
-  sp.userData = { phase: 0, a: a, r: r, baseY: sp.position.y, fixed: true };
+  sp.userData = { phase: 0, a: a, r: r, baseY: sp.position.y, fixed: true, aspect: aspect };
   photoGroup.add(sp);
   photoSprites.push(sp);
   const blessing = BLESSINGS[blessingCursor % BLESSINGS.length];
@@ -1452,7 +1456,19 @@ window.__glowShape = window.__glowShape || 'border';
   if (bH) bH.onclick = () => { window.__glowShape = 'heart'; setOn(['glowBorder','glowHeart'], 'glowHeart'); };
   if (bG) bG.onclick = () => { window.__glowPalette = 'gold'; if (window.__applyGlowStyle) window.__applyGlowStyle(); setOn(['glowGold','glowPink'], 'glowGold'); };
   if (bP) bP.onclick = () => { window.__glowPalette = 'pink'; if (window.__applyGlowStyle) window.__applyGlowStyle(); setOn(['glowGold','glowPink'], 'glowPink'); };
-  const cnt = $('glowCount'), lv = $('glowCountVal');
+    const ps = $('photoSize'), psv = $('photoSizeVal');
+  if (ps) {
+    ps.oninput = () => {
+      state.photoBase = parseFloat(ps.value) || 1.9;
+      if (psv) psv.textContent = state.photoBase.toFixed(1);
+      state.photos.forEach(p => {
+        const as = p.sprite.userData.aspect || 1;
+        p.sprite.scale.set(state.photoBase * as, state.photoBase, 1);
+      });
+      if (state.photos[state.photoIdx]) showCaptionUnderPhoto(state.photoIdx);
+    };
+  }
+const cnt = $('glowCount'), lv = $('glowCountVal');
   if (cnt) {
     cnt.oninput = () => {
       window.__glowCount = parseInt(cnt.value, 10) || 320;
@@ -1619,7 +1635,7 @@ function typeCaption(text, cx, cy) {
   const oy = cy - th / 2;
 
   const pts = [];
-  const step = 2;
+  const step = 1;
   for (let y = 0; y < th; y += step) {
     for (let x = 0; x < tw; x += step) {
       if (data[(y * tw + x) * 4 + 3] > 120) {
@@ -1677,9 +1693,8 @@ function drawCapFx() {
     const bobY = settled * Math.sin(t * 1.5 + p.ph) * 1.2;
     capFxCtx.globalAlpha = 0.95 * fade * (1 - settled * 0.12) * (0.7 + 0.3 * tw);
     capFxCtx.fillStyle = '#fff6e0';
-    capFxCtx.beginPath();
-    capFxCtx.arc(x, y + bobY, 1.25 + settled * 0.15, 0, 6.2832);
-    capFxCtx.fill();
+    const rr2 = 0.78 + settled * 0.14;
+    capFxCtx.fillRect(x - rr2, y + bobY - rr2, rr2 * 2, rr2 * 2);
   }
 
   capFxCtx.globalAlpha = 1;
