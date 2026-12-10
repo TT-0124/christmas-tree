@@ -121,6 +121,16 @@
   }
   #gPanel .gp-item { opacity: .62; }
   /* 放大照片下方的文字 */
+  .gp-ctl { display: flex; align-items: center; gap: 5px; margin: 5px 0; }
+  .mini {
+    flex: 1; padding: 4px 6px; font-size: 10.5px; cursor: pointer;
+    background: rgba(255,255,255,.06); border: 1px solid rgba(130,180,255,.25);
+    color: #9db3cf; border-radius: 6px; transition: .18s;
+  }
+  .mini.on { background: linear-gradient(90deg, #ffd76a, #ffb347); color: #1a1206; border-color: transparent; font-weight: 600; }
+  #glowCount { flex: 1; height: 3px; accent-color: #ffd76a; cursor: pointer; }
+  #glowCountVal { font-size: 10px; color: #ffd76a; width: 26px; text-align: right; }
+
   #photoCaption {
     position: fixed; left: 50%; bottom: 9%; transform: translateX(-50%);
     z-index: 8; font-size: 30px; letter-spacing: .22em; font-weight: 600;
@@ -216,6 +226,20 @@
     <div class="gp-item">👌 OK：照片放大</div>
     <div class="gp-item">✌ 比 2：缩小（长按连续）</div>
   </div>
+  <div class="gp-title" style="margin-top:10px">光粒子</div>
+  <div class="gp-ctl">
+    <button class="mini on" id="glowBorder">边框</button>
+    <button class="mini" id="glowHeart">心形</button>
+  </div>
+  <div class="gp-ctl">
+    <button class="mini on" id="glowGold">金色</button>
+    <button class="mini" id="glowPink">粉紫</button>
+  </div>
+  <div class="gp-ctl">
+    <input type="range" id="glowCount" min="120" max="640" step="20" value="320">
+    <span id="glowCountVal">320</span>
+  </div>
+  </div>
 </div>
 <div id="photoCaption">圣诞节快乐，子怡</div>
 
@@ -240,6 +264,7 @@
   </div>
   <div class="sec">
     <p>
+      <b>光粒子</b>：照片放大时，四周会出现光点；右侧面板可切换 <b>边框 / 心形</b>、<b>金色 / 粉紫</b>，并可拖动滑块调数量（120–640）。<br>
       <b>没有摄像头也能用</b>：鼠标拖动旋转、滚轮缩放；按 <code>1</code> 聚合、<code>2</code> 散开；按 <code>+</code> / <code>-</code> 缩放照片，或点顶部按钮。<br>
       <b>性能</b>：帧率低于 45 时会自动降低粒子数量，恢复后自动补回。
     </p>
@@ -1190,7 +1215,7 @@ function animate() {
       }
     }
 
-    // 放大照片周围的光粒子
+    // 放大照片周围的光粒子（边框 / 心形两种形状）
     if (photoGlow) {
       const act = activePhoto();
       if (act && state.morph > 0.3) {
@@ -1201,17 +1226,38 @@ function animate() {
 
         const posAttr = photoGlow.geometry.attributes.position;
         const arr = posAttr.array;
-        const phs = photoGlow.userData.phase;
-        const rrs = photoGlow.userData.radius;
-        const sps = photoGlow.userData.speed;
+        const tArr = photoGlow.userData.tArr;
+        const jArr = photoGlow.userData.jArr;
+        const zArr = photoGlow.userData.zArr;
+        const phs = photoGlow.userData.ph;
         const tt = now * 0.001;
 
-        for (let gi = 0; gi < phs.length; gi++) {
-          const a2 = tt * sps[gi] + phs[gi];
-          const r2 = rrs[gi] * (0.92 + 0.08 * Math.sin(tt * 1.7 + gi));
-          arr[gi * 3] = Math.cos(a2) * r2;
-          arr[gi * 3 + 1] = Math.sin(a2 * 1.25 + phs[gi]) * r2 * 0.78;
-          arr[gi * 3 + 2] = Math.sin(a2 * 0.9) * r2 * 0.35;
+        // 呼吸：整体轻微收缩
+        const pulse = 1 + 0.02 * Math.sin(tt * 2.0);
+        const shape = window.__glowShape || 'border';
+
+        for (let gi = 0; gi < tArr.length; gi++) {
+          const t2 = tArr[gi];
+          let x2, y2;
+
+          if (shape === 'heart') {
+            // 心形参数方程
+            const sx = Math.pow(Math.sin(t2), 3);
+            const cy = 13 * Math.cos(t2) - 5 * Math.cos(2 * t2) - 2 * Math.cos(3 * t2) - Math.cos(4 * t2);
+            x2 = 0.062 * sx * 16;
+            y2 = 0.062 * cy + 0.10;
+          } else {
+            // 圆角方形边框（超椭圆，贴合照片边）
+            const n2 = 5.0;
+            const cs = Math.cos(t2), sn = Math.sin(t2);
+            x2 = 0.66 * Math.sign(cs) * Math.pow(Math.abs(cs), 2 / n2);
+            y2 = 0.66 * Math.sign(sn) * Math.pow(Math.abs(sn), 2 / n2);
+          }
+
+          const k2 = jArr[gi] * pulse;
+          arr[gi * 3] = x2 * k2;
+          arr[gi * 3 + 1] = y2 * k2;
+          arr[gi * 3 + 2] = zArr[gi] * 0.10 * Math.sin(tt * 1.6 + phs[gi]);
         }
         posAttr.needsUpdate = true;
 
@@ -1318,6 +1364,35 @@ $('btnCam').onclick = async () => {
 
 $('btnZoomIn').onclick = () => { if (!photosVisible()) { toast('先张开手掌让照片显示'); return; } changeZoom(+1); };
 $('btnZoomOut').onclick = () => { if (!photosVisible()) { toast('先张开手掌让照片显示'); return; } changeZoom(-1); };
+$('btnCaption').onclick = () => {
+  const v = prompt('照片下方显示的文字：', state.caption);
+  if (v !== null && v.trim()) {
+    state.caption = v.trim();
+    const cap = $('photoCaption');
+    typeCaption(state.caption);
+    toast('文字已更新');
+  }
+};
+
+// 光粒子控件（边框/心形、金色/粉紫、数量）
+window.__glowShape = window.__glowShape || 'border';
+(function bindGlowUI() {
+  const setOn = (ids, active) => ids.forEach(id => { const el = $(id); if (el) el.classList.toggle('on', id === active); });
+  const bB = $('glowBorder'), bH = $('glowHeart'), bG = $('glowGold'), bP = $('glowPink');
+  if (bB) bB.onclick = () => { window.__glowShape = 'border'; setOn(['glowBorder','glowHeart'], 'glowBorder'); };
+  if (bH) bH.onclick = () => { window.__glowShape = 'heart'; setOn(['glowBorder','glowHeart'], 'glowHeart'); };
+  if (bG) bG.onclick = () => { window.__glowPalette = 'gold'; if (window.__applyGlowStyle) window.__applyGlowStyle(); setOn(['glowGold','glowPink'], 'glowGold'); };
+  if (bP) bP.onclick = () => { window.__glowPalette = 'pink'; if (window.__applyGlowStyle) window.__applyGlowStyle(); setOn(['glowGold','glowPink'], 'glowPink'); };
+  const cnt = $('glowCount'), lv = $('glowCountVal');
+  if (cnt) {
+    cnt.oninput = () => {
+      window.__glowCount = parseInt(cnt.value, 10) || 320;
+      if (lv) lv.textContent = window.__glowCount;
+      if (window.__applyGlowStyle) window.__applyGlowStyle();
+    };
+  }
+})();
+
 $('btnHelp').onclick = () => $('help').classList.add('show');
 $('helpClose').onclick = () => $('help').classList.remove('show');
 
@@ -1428,6 +1503,20 @@ function photoScreenOf(sp) {
 }
 
 /* 放大并居中显示某张照片，同时显示下方文字 */
+let captionTimer = null;
+function typeCaption(text) {
+  const el = $('photoCaption');
+  if (!el) return;
+  clearInterval(captionTimer);
+  el.textContent = '';
+  el.classList.add('on');
+  let i = 0;
+  captionTimer = setInterval(() => {
+    el.textContent = text.slice(0, ++i);
+    if (i >= text.length) clearInterval(captionTimer);
+  }, 110);
+}
+
 function focusPhoto(i) {
   if (i < 0 || i >= state.photos.length) return;
   state.photoIdx = i;
@@ -1435,8 +1524,7 @@ function focusPhoto(i) {
   state.photos.forEach((p, k) => { p.sprite.userData.focus = (k === i); });
   const sp = state.photos[i].sprite;
   sp.userData.focusT = 0;
-  const cap = $('photoCaption');
-  if (cap) { cap.textContent = state.caption; cap.classList.add('on'); }
+  typeCaption(state.caption);          // 逐字打出
   updatePhotoIdxLabel();
   toast('放大第 ' + (i + 1) + ' 张');
 }
@@ -1639,55 +1727,79 @@ function initSceneWith(libs) {
   photoGroup = new THREE.Group();
   scene.add(photoGroup);
 
-  // —— 放大照片周围的金色发光粒子（只在放大时显示）
+  // —— 放大照片周围的心形光粒子（金 / 粉紫，可调数量）
   (function buildPhotoGlow() {
-    const N = 320;
-    const pos = new Float32Array(N * 3);
-    const col = new Float32Array(N * 3);
-    const ph = new Float32Array(N), rr = new Float32Array(N), sp2 = new Float32Array(N);
+    const MAXN = 640;
+    const pos = new Float32Array(MAXN * 3);
+    const col = new Float32Array(MAXN * 3);
+    const tArr = new Float32Array(MAXN);     // 心形曲线参数
+    const jArr = new Float32Array(MAXN);     // 半径抖动
+    const zArr = new Float32Array(MAXN);     // 前后抖动
+    const ph = new Float32Array(MAXN);
 
-    const cGold = new THREE.Color(0xffd76a);
-    const cPink = new THREE.Color(0xff9ad5);
-    const cWhite = new THREE.Color(0xfff4d6);
-
-    for (let i = 0; i < N; i++) {
+    for (let i = 0; i < MAXN; i++) {
+      tArr[i] = (i / MAXN) * Math.PI * 2 + (Math.random() - 0.5) * 0.06;
+      jArr[i] = 0.94 + Math.random() * 0.16;
+      zArr[i] = (Math.random() - 0.5) * 0.5;
       ph[i] = Math.random() * Math.PI * 2;
-      rr[i] = 0.74 + Math.random() * 0.58;
-      sp2[i] = 0.35 + Math.random() * 0.85;
-      const mix = Math.random();
-      const c = mix < 0.55 ? cGold : (mix < 0.85 ? cPink : cWhite);
-      const k = 0.7 + Math.random() * 0.6;
-      col[i * 3] = c.r * k; col[i * 3 + 1] = c.g * k; col[i * 3 + 2] = c.b * k;
     }
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setDrawRange(0, 320);
 
     const cv = document.createElement('canvas');
     cv.width = cv.height = 64;
     const g2 = cv.getContext('2d');
     const rg2 = g2.createRadialGradient(32, 32, 0, 32, 32, 30);
     rg2.addColorStop(0, 'rgba(255,255,255,1)');
-    rg2.addColorStop(0.35, 'rgba(255,225,150,0.75)');
-    rg2.addColorStop(1, 'rgba(255,190,80,0)');
+    rg2.addColorStop(0.35, 'rgba(255,225,170,0.75)');
+    rg2.addColorStop(1, 'rgba(255,190,120,0)');
     g2.fillStyle = rg2;
     g2.fillRect(0, 0, 64, 64);
     const tex = new THREE.CanvasTexture(cv);
 
     const mat = new THREE.PointsMaterial({
-      size: 0.13, map: tex, transparent: true, opacity: 0, depthTest: false,
-      blending: THREE.AdditiveBlending, depthWrite: false,
+      size: 0.115, map: tex, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
       vertexColors: true, sizeAttenuation: true
     });
 
     photoGlow = new THREE.Points(geo, mat);
     photoGlow.frustumCulled = false;
-    photoGlow.userData.phase = ph;
-    photoGlow.userData.radius = rr;
-    photoGlow.userData.speed = sp2;
+    photoGlow.userData.tArr = tArr;
+    photoGlow.userData.jArr = jArr;
+    photoGlow.userData.zArr = zArr;
+    photoGlow.userData.ph = ph;
     photoGlow.visible = false;
     photoGroup.add(photoGlow);
+
+    // 两种配色
+    const PALETTES = {
+      gold: [new THREE.Color(0xffd76a), new THREE.Color(0xffb347), new THREE.Color(0xfff4d6)],
+      pink: [new THREE.Color(0xff9ad5), new THREE.Color(0xc084ff), new THREE.Color(0xfff0fa)]
+    };
+
+    window.__glowPalette = 'gold';
+    window.__glowCount = 320;
+
+    window.__applyGlowStyle = function () {
+      const pal = PALETTES[window.__glowPalette] || PALETTES.gold;
+      const n = window.__glowCount;
+      const cAttr = photoGlow.geometry.attributes.color;
+      const arr = cAttr.array;
+      for (let i = 0; i < MAXN; i++) {
+        const c = pal[i % pal.length];
+        const k = 0.72 + ((i * 37) % 100) / 220;   // 稳定随机亮度
+        arr[i * 3] = c.r * k;
+        arr[i * 3 + 1] = c.g * k;
+        arr[i * 3 + 2] = c.b * k;
+      }
+      cAttr.needsUpdate = true;
+      photoGlow.geometry.setDrawRange(0, n);
+    };
+    window.__applyGlowStyle();
   })();
 
   // 后处理
