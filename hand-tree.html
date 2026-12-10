@@ -1030,7 +1030,7 @@ function onHandResults(results) {
         $('stPose').textContent = '☝ 比 1（请先张开手掌散开）';
       } else {
         const nowMs = performance.now();
-        if (nowMs - lastNextAt > 700) {
+        if (nowMs - lastNextAt > 2000) {
           nextPhoto();
           lastNextAt = nowMs;
         }
@@ -1166,13 +1166,15 @@ function animate() {
     for (const sp of photoSprites) {
       const u = sp.userData;
       const appear = smoothstep(0.25, 0.85, state.morph);
-      sp.material.opacity = appear * (u.focus ? 1 : 0.78);
+      const slideP = (u.slideT === undefined) ? 0 : easeOutCubic(Math.min(1, u.slideT));
+      const fade = (u.slideDir === 1) ? (0.25 + 0.75 * (1 - slideP)) : (1 - 0.85 * slideP);
+      sp.material.opacity = appear * (u.focus ? 1 : 0.78) * (u.slideDir ? fade : 1);
 
       const bob = Math.sin(now * 0.0008 + u.phase) * 0.18;
       if (u.focus) {
         // 聚焦：飞到镜头前方
-        u.slide = lerp(u.slide || 0, 0, 0.10);
-        sp.position.x = lerp(sp.position.x, u.slide, 0.16);
+        stepSlide(u, dt);
+        sp.position.x = lerp(sp.position.x, u.slide || 0, 0.16);
         sp.position.y = lerp(sp.position.y, 3.5 + bob * 0.3, 0.06);
         sp.position.z = lerp(sp.position.z, 10.8, 0.06);
         const fz = 1.12 * state.photoZoom;
@@ -1180,8 +1182,8 @@ function animate() {
         sp.scale.y = lerp(sp.scale.y, fz, 0.06);
       } else {
         const a = u.a + state.rotY * 0.6;
-        u.slide = lerp(u.slide || 0, 0, 0.12);
-        sp.position.x = lerp(sp.position.x, Math.cos(a) * u.r + u.slide, 0.06);
+        stepSlide(u, dt);
+        sp.position.x = lerp(sp.position.x, Math.cos(a) * u.r + (u.slide || 0), 0.06);
         sp.position.z = lerp(sp.position.z, Math.sin(a) * u.r, 0.05);
         sp.position.y = lerp(sp.position.y, u.baseY + bob, 0.05);
       }
@@ -1335,6 +1337,23 @@ function applyPhotoScale() {
   }
 }
 
+/* 滑入/滑出进度：1 秒走完，easeOutCubic */
+function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+
+function stepSlide(u, dt) {
+  if (!u.slideDir) { u.slide = 0; return; }
+  u.slideT = Math.min(1, (u.slideT || 0) + dt / 1.0);   // 1000ms
+  const p = easeOutCubic(u.slideT);
+  u.slide = u.slideFrom + (u.slideTo - u.slideFrom) * p;
+
+  if (u.slideT >= 1) {
+    // 结束后归位（滑出的那张已在画面外，直接复位，随后自然回到轨道）
+    u.slide = 0;
+    u.slideDir = 0;
+    u.slideT = undefined;
+  }
+}
+
 /* 当前正在展示（放大）的那张照片 */
 function activePhoto() {
   return state.photos.find(p => p.sprite.userData.focus) || null;
@@ -1402,20 +1421,26 @@ function nextPhoto() {
   const prev = state.photoIdx;
   const next = (prev + 1) % state.photos.length;
 
-  // 旧的向左滑出，新的从右侧滑入（翻页感）
+  // 旧的向左滑出，新的从右侧滑入（时长 1 秒，easeOut）
   const prevSp = state.photos[prev] && state.photos[prev].sprite;
   if (prevSp && prev !== next) {
     prevSp.userData.focus = false;
-    prevSp.userData.slide = -9;
-    prevSp.scale.set(0.78, 0.78, 1);
+    prevSp.userData.slideFrom = 0;
+    prevSp.userData.slideTo = -9;
+    prevSp.userData.slideT = 0;
+    prevSp.userData.slideDir = -1;
   }
 
   state.photoIdx = next;
   state.photos.forEach((p, i) => { p.sprite.userData.focus = (i === next); });
 
   const sp = state.photos[next].sprite;
-  sp.userData.slide = 9;          // 从右边进来
+  sp.userData.slideFrom = 9;      // 从右侧进来
+  sp.userData.slideTo = 0;
+  sp.userData.slideT = 0;
+  sp.userData.slideDir = 1;
   sp.scale.set(0.25, 0.25, 1);
+
   state.photoZoom = 1;            // 新照片从 1.00x 开始
   updateZoomLabel();
 
