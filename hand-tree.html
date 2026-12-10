@@ -705,6 +705,7 @@ function onResize() {
    ------------------------------------------------------------------------- */
 let photoGroup = null;   // 在 initSceneWith() 里创建（此时 THREE 已加载）
 let photoGlow = null;    // 放大照片周围的光粒子
+let treeDeco = [];       // 树上的装饰球 + 树下礼物盒
 let photoSprites = [];
 
 /* 把任意图片裁成 512×512 的圆角卡片，带暖色描边（避免生硬的方图） */
@@ -769,9 +770,16 @@ function addPhotoTexture(img) {
   sp.userData = { phase: Math.random() * 6.28, a: a, r: r, baseY: sp.position.y };
   photoGroup.add(sp);
   photoSprites.push(sp);
-  state.photos.push({ img: img, sprite: sp });
+  state.photos.push({ img: img, sprite: sp, caption: state.caption });
   updatePhotoIdxLabel();
   renderPhotoStrip();
+
+  // 每导入一张：自动散开露出照片，并展示这张 → 下方立即出现文字
+  {
+    const idx = state.photos.length - 1;
+    if (state.morph < 0.5) state.morphTarget = 1;
+    setTimeout(() => { if (state.photos[idx]) focusPhoto(idx); }, 420);
+  }
 }
 
 function renderPhotoStrip() {
@@ -1218,6 +1226,17 @@ function animate() {
       }
     }
 
+    // 装饰球 / 礼物盒：散开时淡出
+    if (treeDeco.length) {
+      const op = Math.max(0, 1 - state.morph * 1.15);
+      for (const o of treeDeco) {
+        if (!o.material) continue;
+        o.material.transparent = true;
+        o.material.opacity = op;
+        o.visible = op > 0.02;
+      }
+    }
+
     // 放大照片周围的光粒子（边框 / 心形两种形状）
     if (photoGlow) {
       const act = activePhoto();
@@ -1379,6 +1398,7 @@ $('btnCaption').onclick = () => {
   const v = prompt('照片下方显示的文字：', state.caption);
   if (v !== null && v.trim()) {
     state.caption = v.trim();
+    if (state.photos[state.photoIdx]) state.photos[state.photoIdx].caption = state.caption;
     const cap = $('photoCaption');
     typeCaption(state.caption);
     toast('文字已更新');
@@ -1539,7 +1559,7 @@ function focusPhoto(i) {
   state.photos.forEach((p, k) => { p.sprite.userData.focus = (k === i); });
   const sp = state.photos[i].sprite;
   sp.userData.focusT = 0;
-  typeCaption(state.caption);          // 逐字打出
+  typeCaption(state.photos[i].caption || state.caption);   // 这张图自己的文字，逐字打出
   updatePhotoIdxLabel();
   toast('放大第 ' + (i + 1) + ' 张');
 }
@@ -1614,6 +1634,7 @@ function toast(msg) {
    ------------------------------------------------------------------------- */
 /* 测试钩子（不影响正常使用；方便自动化验证手势） */
 window.__treeTest = {
+  addPhoto: addPhotoTexture,
   focusPhoto,
   hideCaption,
   photoScreen: () => state.photos.map(p => photoScreenOf(p.sprite)),
@@ -1738,6 +1759,67 @@ function initSceneWith(libs) {
     scene.add(topHalo);
   })();
 
+  // —— 灯光（给装饰球 / 礼物盒打光）
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x223044, 1.7));
+  const keyLight = new THREE.PointLight(0xffd76a, 1.5, 30);
+  keyLight.position.set(3.5, 8.5, 6);
+  const fillLight = new THREE.PointLight(0xffb0d0, 0.8, 24);
+  fillLight.position.set(-4, 2.2, 8);
+  scene.add(fillLight);
+  scene.add(keyLight);
+
+  // —— 树上挂的圣诞装饰球
+  (function addOrnaments() {
+    const geo = new THREE.SphereGeometry(1, 14, 10);
+    const COLORS = [0xff3b4e, 0xffd75a, 0xfff4e0, 0xff8fd0, 0x3fa4ff];
+    for (let i = 0; i < 46; i++) {
+      const t = 0.10 + Math.random() * 0.82;
+      const a = Math.random() * Math.PI * 2;
+      const r = TREE_RADIUS * Math.pow(t, 0.86) * 1.03;
+      const y = TREE_HEIGHT * (1 - t);
+      const rad = 0.05 + Math.random() * 0.045;
+      const col = COLORS[i % COLORS.length];
+      const mat = new THREE.MeshStandardMaterial({
+        color: col, metalness: 0.8, roughness: 0.22,
+        emissive: col, emissiveIntensity: 0.28
+      });
+      const ball = new THREE.Mesh(geo, mat);
+      ball.scale.setScalar(rad);
+      ball.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+      scene.add(ball);
+      treeDeco.push(ball);
+    }
+  })();
+
+  // —— 圣诞树下的礼物盒（带丝带）
+  (function addGifts() {
+    const BOX_COLORS = [0xd7263d, 0x2e8b57, 0xffd75a, 0xf7f4ee, 0x8b5cf6, 0xff6b9d];
+    const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xfff2c4, metalness: 0.55, roughness: 0.3 });
+
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const dist = 1.45 + Math.random() * 2.35;
+      const w = 0.34 + Math.random() * 0.34;
+      const h = 0.26 + Math.random() * 0.36;
+      const d = 0.34 + Math.random() * 0.34;
+
+      const mat = new THREE.MeshStandardMaterial({
+        color: BOX_COLORS[i % BOX_COLORS.length], metalness: 0.25, roughness: 0.5
+      });
+      const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      box.position.set(Math.cos(a) * dist, h / 2 - 0.03, Math.sin(a) * dist);
+      box.rotation.y = Math.random() * Math.PI;
+      scene.add(box);
+
+      const r1 = new THREE.Mesh(new THREE.BoxGeometry(w * 1.03, h * 1.03, d * 0.16), ribbonMat);
+      const r2 = new THREE.Mesh(new THREE.BoxGeometry(w * 0.16, h * 1.03, d * 1.03), ribbonMat);
+      r1.position.copy(box.position); r1.rotation.copy(box.rotation);
+      r2.position.copy(box.position); r2.rotation.copy(box.rotation);
+      scene.add(r1); scene.add(r2);
+      treeDeco.push(box, r1, r2);
+    }
+  })();
+
   // 照片组（此时 THREE 已就绪）
   photoGroup = new THREE.Group();
   scene.add(photoGroup);
@@ -1830,26 +1912,6 @@ function initSceneWith(libs) {
   clock = new THREE.Clock();
   addEventListener('resize', onResize);
 
-  // 预置 3 张占位照片（用 Canvas 生成渐变+文字，无需外部图片）
-  for (let i = 0; i < 3; i++) {
-    const c = document.createElement('canvas');
-    c.width = 320; c.height = 320;
-    const x = c.getContext('2d');
-    const hues = [340, 42, 196];
-    const g = x.createLinearGradient(0, 0, 320, 320);
-    g.addColorStop(0, 'hsl(' + hues[i] + ',82%,60%)');
-    g.addColorStop(1, 'hsl(' + ((hues[i] + 46) % 360) + ',74%,34%)');
-    x.fillStyle = g;
-    x.fillRect(0, 0, 320, 320);
-    x.fillStyle = 'rgba(255,255,255,.9)';
-    x.font = 'bold 120px sans-serif';
-    x.textAlign = 'center';
-    x.textBaseline = 'middle';
-    x.fillText(['🎁', '⭐', '🎵'][i], 160, 172);
-    const img = new Image();
-    img.onload = () => addPhotoTexture(img);
-    img.src = c.toDataURL();
-  }
 
   // 启动渲染
   updateZoomLabel();
