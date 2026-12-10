@@ -237,6 +237,7 @@ window.addEventListener('unhandledrejection', function (e) {
   <button class="btn" id="btnZoomOut">🔍− 缩小照片</button>
   <button class="btn" id="btnCaption">✏ 改文字</button>
   <button class="btn" id="btnDel">🗑 删除照片</button>
+  <button class="btn" id="btnShare">💾 保存分享版</button>
   
   <button class="btn" id="btnHelp">? 使用说明</button>
 </div>
@@ -772,6 +773,8 @@ function onResize() {
 let photoGroup = null;   // 在 initSceneWith() 里创建（此时 THREE 已加载）
 let photoGlow = null;    // 放大照片周围的光粒子
 let treeDeco = [];       // 树上的装饰球 + 树下礼物盒
+// 缓存页面源码，供“保存分享版”使用
+fetch(location.href).then(r => r.text()).then(t => { if (t && t.length > 2000) window.__srcHTML = t; }).catch(() => {});
 let giftGroup = null;    // 开场礼盒
 let burst = null;        // 开场爆发粒子
 let photoSprites = [];
@@ -1724,6 +1727,7 @@ const cnt = $('glowCount'), lv = $('glowCountVal');
 
 $('btnHelp').onclick = () => $('help').classList.add('show');
 $('btnHelp').onclick = () => $('help').classList.add('show');
+$('btnShare').onclick = () => { saveShareVersion().catch(e => toast('生成失败：' + e.message)); };
 $('helpClose').onclick = () => $('help').classList.remove('show');
 
 addEventListener('keydown', (e) => {
@@ -2047,6 +2051,51 @@ window.__treeTest = {
   state,
   GEST
 };
+
+/* ============ 保存分享版 ============ */
+async function saveShareVersion() {
+  if (!state.photos.length) { toast('先导入照片再保存分享版'); return; }
+
+  const payload = state.photos.map(p => ({
+    d: (p.img && p.img.src) ? p.img.src : '',
+    c: p.caption || state.caption || ''
+  }));
+
+  let html = window.__srcHTML || '';
+  if (!html || html.length < 2000) {
+    try { html = await (await fetch(location.href)).text(); } catch (e) {}
+  }
+  if (!html || html.length < 2000) {
+    // 本地 file:// 无法 fetch 自身 → 克隆文档并清掉运行时产物（3D 画布、缩略图等）
+    const doc = document.documentElement.cloneNode(true);
+    doc.querySelectorAll('#gl canvas, #photoStrip, #errBar, #shareToast').forEach(el => el.remove());
+    const cvs = doc.querySelector('#captionFx');
+    if (cvs) cvs.setAttribute('width', '0');
+    const gl = doc.querySelector('#gl');
+    if (gl) gl.innerHTML = '';
+    html = '<!DOCTYPE html>\n' + doc.outerHTML;
+  }
+
+  const S = '<' + 'script';
+  const E = '<' + '/script' + '>';
+  html = html.replace(new RegExp(S + ' id="share-data">[\\s\\S]*?' + E, 'g'), '');
+
+  const json = JSON.stringify(payload).replace(/</g, '\\u003c');
+  const tag = S + ' id="share-data">window.__SHARE_MODE=true;window.__SHARE_PHOTOS=' + json + ';' + E;
+
+  if (html.indexOf('</head>') >= 0) html = html.replace('</head>', tag + '\n</head>');
+  else html = tag + html;
+
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '圣诞树-分享版-' + state.photos.length + '张照片.html';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
+
+  toast('已生成分享版（含 ' + state.photos.length + ' 张照片）');
+}
 
 (async function boot() {
   try {
@@ -2417,11 +2466,31 @@ function initSceneWith(libs) {
     } catch (e) {}
   })();
 
+  // —— 分享版：从文件里读回照片
+  if (window.__SHARE_PHOTOS && window.__SHARE_PHOTOS.length) {
+    state.handUnlocked = true;
+    window.__SHARE_PHOTOS.forEach(rec => {
+      if (!rec || !rec.d) return;
+      const im = new Image();
+      im.onload = () => addPhotoTexture(im, { caption: rec.c, restore: true });
+      im.src = rec.d;
+    });
+    // 开盒后自动散开，直接看到照片和文字
+    const tShare = setInterval(() => {
+      if (state.phase === 'ready' && state.photos.length) {
+        clearInterval(tShare);
+        state.morphTarget = 1;
+        setTimeout(() => showCaptionUnderPhoto(0), 900);
+      }
+    }, 400);
+  }
+
   // —— 开场状态机：closed → opening → building → ready
   state.phase = 'closed';
   state.openT = 0;
   state.buildT = 0;
-  state.handUnlocked = false;
+  // 分享版直接解锁照片
+  state.handUnlocked = !!(window.__SHARE_MODE && window.__SHARE_PHOTOS && window.__SHARE_PHOTOS.length);
 
   particles.visible = false;
   particles.position.set(0, 2.75, 9.4);
