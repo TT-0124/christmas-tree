@@ -96,7 +96,7 @@
     background: rgba(10,20,36,.7); border: 1px solid rgba(120,170,255,.22); color: #8ea6c8;
     transition: .2s;
   }
-  .gchip.active { color: #0a1626; background: linear-gradient(90deg,#ffd76a,#ffb347); border-color: transparent;
+  #zoomInfo {\n    position: fixed; left: 50%; bottom: 78px; transform: translateX(-50%);\n    z-index: 6; font-size: 13px; color: #ffd76a; letter-spacing: .06em;\n    text-shadow: 0 0 14px rgba(255,190,90,.55); pointer-events: none;\n  }\n  .gchip.active { color: #0a1626; background: linear-gradient(90deg,#ffd76a,#ffb347); border-color: transparent;
     box-shadow: 0 0 22px rgba(255,190,90,.5); font-weight: 600; }
 
   /* ============ 帮助面板 ============ */
@@ -150,6 +150,8 @@
   <button class="btn" id="btnReset">↺ 重置视角</button>
   <button class="btn" id="btnPhoto">🖼 导入照片</button>
   <button class="btn" id="btnCam">📷 开启摄像头</button>
+  <button class="btn" id="btnZoomIn">🔍+ 放大照片</button>
+  <button class="btn" id="btnZoomOut">🔍− 缩小照片</button>
   <button class="btn" id="btnHelp">? 使用说明</button>
 </div>
 
@@ -157,6 +159,7 @@
   <div>手：<b id="stHand">未检测</b><span class="dot" id="stDot"></span></div>
   <div>姿态：<b id="stPose">—</b>　置信度 <b id="stConf">—</b></div>
   <div>粒子：<b id="stCount">13000</b>　FPS <b id="stFps">—</b></div>
+  <div>照片缩放：<b id="stZoom">1.00x</b></div>
 </div>
 
 <div id="camBox">
@@ -167,17 +170,23 @@
 </div>
 
 <div id="gestureTip">
-  <div class="gchip" id="chipFist">✊ 握拳 = 聚合</div>
-  <div class="gchip" id="chipOpen">🖐 张开 = 散开</div>
+  <div class="gchip" id="chipFist">✊ 握拳 = 粒子合拢</div>
+  <div class="gchip" id="chipOk">👌 OK = 放大照片</div>
+  <div class="gchip" id="chipOpen">🖐 五指分开 = 缩小照片</div>
   <div class="gchip" id="chipRot">↔ 移动 = 旋转</div>
 </div>
+<div id="zoomInfo">照片缩放 1.00x</div>
 
 <div id="help">
   <div class="close" id="helpClose">✕</div>
   <h3>使用说明</h3>
   <p>
-    <b>手势</b>：把手放在摄像头画面<b>中央 60%</b> 区域<br>
-    ✊ 握拳 → 粒子聚拢成圣诞树；🖐 张开手掌 → 粒子散开成星尘、露出照片；手掌左右移动 → 旋转视角。
+    <b>手势</b>：把手放在摄像头画面<b>中央 60%</b> 区域（需连续稳定 8 帧才触发）<br>
+    ✊ 握拳 → 粒子聚拢成圣诞树（照片隐藏）<br>
+    🖐 五指分开 → <b>照片缩小 15%</b>（最小 0.60x）<br>
+    👌 OK（拇指食指成圈，其余三指张开）→ <b>照片放大 15%</b>（最大 2.50x）<br>
+    ↔ 手掌左右移动 → 旋转视角<br>
+    <span style="color:#8ea6c8">照片未显示时，OK / 五指分开 不会缩放；每次触发后冷却 700ms，手势要变化才会再次触发。</span>
   </p>
   <div class="sec">
     <p>
@@ -187,7 +196,7 @@
   </div>
   <div class="sec">
     <p>
-      <b>没有摄像头也能用</b>：鼠标拖动旋转、滚轮缩放；按 <code>1</code> 聚合、<code>2</code> 散开。<br>
+      <b>没有摄像头也能用</b>：鼠标拖动旋转、滚轮缩放；按 <code>1</code> 聚合、<code>2</code> 散开；按 <code>+</code> / <code>-</code> 缩放照片，或点顶部按钮。<br>
       <b>性能</b>：帧率低于 45 时会自动降低粒子数量，恢复后自动补回。
     </p>
   </div>
@@ -366,6 +375,7 @@ const state = {
   spin: 0.16,
   paused: false,
   photos: [],
+  photoZoom: 1,        // 照片整体缩放（0.6 ~ 2.5）
   camOn: false,
   handSeen: false,
   fps: 60,
@@ -666,7 +676,7 @@ function handleFiles(files) {
 /* -------------------------------------------------------------------------
    4. MediaPipe Hands（单只手、高置信度、中央 ROI、防抖）
    ------------------------------------------------------------------------- */
-const GEST = { NONE: 'none', FIST: 'fist', OPEN: 'open' };
+const GEST = { NONE: 'none', FIST: 'fist', OPEN: 'open', OK: 'ok' };
 const hand = {
   ready: false,
   seen: false,
@@ -678,7 +688,12 @@ const hand = {
   palmY: 0.5,
   conf: 0
 };
-const STABLE_FRAMES = 6;           // 连续 6 帧同一手势才触发（5~8 帧之间）
+const STABLE_FRAMES = 8;           // 连续 8 帧同一手势才触发（需求指定）
+const ZOOM_STEP = 0.15;            // 每次缩放 15%
+const ZOOM_MIN = 0.6, ZOOM_MAX = 2.5;
+const ZOOM_COOLDOWN = 700;         // 触发冷却 700ms
+let zoomArmed = true;              // 一次手势只触发一档
+let lastZoomAt = 0;
 const DETECT_INTERVAL = 100;       // 手部检测间隔 100ms
 let handLandmarker = null;
 let lastDetect = 0;
@@ -735,8 +750,8 @@ function fingerExtended(lm, tip, pip) {
   return lm[tip].y < lm[pip].y - 0.012;
 }
 
+/* 手势分类：FIST（握拳）/ OK（拇指食指成圈）/ OPEN（五指张开）/ NONE */
 function classify(lm) {
-  // 拇指用横向距离判断（左右手镜像会反过来，这里用相对手掌的宽度自适应）
   const thumbExt = Math.abs(lm[4].x - lm[2].x) > 0.055;
 
   const idx = fingerExtended(lm, 8, 6);
@@ -744,9 +759,20 @@ function classify(lm) {
   const rng = fingerExtended(lm, 16, 14);
   const pky = fingerExtended(lm, 20, 18);
 
+  // OK：拇指尖(4) 与 食指指尖(8) 靠得很近（围成圈），中指/无名指/小指伸直
+  const thumbIndexDist = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y);
+  if (thumbIndexDist < 0.075 && mid && rng && pky) return GEST.OK;
+
   const count = (idx ? 1 : 0) + (mid ? 1 : 0) + (rng ? 1 : 0) + (pky ? 1 : 0) + (thumbExt ? 1 : 0);
+
+  // 握拳
   if (count <= 1) return GEST.FIST;
+
+  // 五指张开：五指都伸直 + 食指与小指之间有明显间距
+  const spreadDist = Math.hypot(lm[8].x - lm[20].x, lm[8].y - lm[20].y);
+  if (idx && mid && rng && pky && thumbExt && spreadDist > 0.16) return GEST.OPEN;
   if (count >= 4) return GEST.OPEN;
+
   return GEST.NONE;
 }
 
@@ -826,20 +852,35 @@ function onHandResults(results) {
   $('stDot').classList.add('live');
   $('stConf').textContent = score.toFixed(2);
 
-  // —— 手势分类 + 防抖
+  // —— 手势分类 + 防抖 + 冷却（一次手势只触发一档）
   const raw = classify(lm);
-  if (raw === hand.rawGesture && raw !== GEST.NONE) {
-    hand.stableCount++;
-  } else {
+
+  if (raw !== hand.rawGesture) {
+    // 手势变化：计数清零，并重新允许触发
     hand.rawGesture = raw;
-    hand.stableCount = 1;
+    hand.stableCount = 0;
+    zoomArmed = true;
   }
-  $('stPose').textContent = raw === GEST.FIST ? '握拳' : raw === GEST.OPEN ? '张开' : '过渡';
+  if (raw !== GEST.NONE) hand.stableCount++;
+
+  hand.gesture = raw;
+  const nose = { [GEST.FIST]: '✊ 握拳：粒子合拢', [GEST.OPEN]: '🖐 五指分开：缩小照片', [GEST.OK]: '👌 OK：放大照片', [GEST.NONE]: '· 过渡中' };
+  $('stPose').textContent = nose[raw] || '· 过渡中';
 
   if (hand.stableCount >= STABLE_FRAMES && raw !== GEST.NONE) {
-    hand.gesture = raw;
-    if (raw === GEST.FIST) state.morphTarget = 0;
-    if (raw === GEST.OPEN) state.morphTarget = 1;
+    if (raw === GEST.FIST) {
+      // 握拳：始终可以把粒子合拢（照片随之隐藏）
+      state.morphTarget = 0;
+    } else if (raw === GEST.OK || raw === GEST.OPEN) {
+      // 缩放只在照片已经显示时生效；同一手势只触发一次
+      if (photosVisible() && zoomArmed) {
+        if (raw === GEST.OK) changeZoom(+1);
+        else changeZoom(-1);
+        zoomArmed = false;   // 必须抬手/换手势后才会再次触发
+      } else if (!photosVisible()) {
+        $('stPose').textContent = raw === GEST.OK ? '👌 OK（照片未显示）' : '🖐 五指分开（照片未显示）';
+      }
+    }
   }
 
   // —— 手掌左右 → 旋转
@@ -977,8 +1018,9 @@ function animate() {
         sp.position.x = lerp(sp.position.x, Math.sin(now * 0.0004) * 0.9, 0.06);
         sp.position.y = lerp(sp.position.y, 3.1 + bob * 0.4, 0.06);
         sp.position.z = lerp(sp.position.z, 6.4, 0.06);
-        sp.scale.x = lerp(sp.scale.x, 3.5 * (sp.scale.x / sp.scale.y), 0.06);
-        sp.scale.y = lerp(sp.scale.y, 3.5, 0.06);
+        const fz = 3.5 * state.photoZoom;
+        sp.scale.x = lerp(sp.scale.x, fz * (sp.scale.x / sp.scale.y), 0.06);
+        sp.scale.y = lerp(sp.scale.y, fz, 0.06);
       } else {
         const a = u.a + state.rotY * 0.6;
         sp.position.x = lerp(sp.position.x, Math.cos(a) * u.r, 0.05);
@@ -1063,6 +1105,8 @@ $('btnCam').onclick = async () => {
   }
 };
 
+$('btnZoomIn').onclick = () => { if (!photosVisible()) { toast('先张开手掌让照片显示'); return; } changeZoom(+1); };
+$('btnZoomOut').onclick = () => { if (!photosVisible()) { toast('先张开手掌让照片显示'); return; } changeZoom(-1); };
 $('btnHelp').onclick = () => $('help').classList.add('show');
 $('helpClose').onclick = () => $('help').classList.remove('show');
 
@@ -1071,6 +1115,15 @@ addEventListener('keydown', (e) => {
   if (e.key === '2') { state.morphTarget = 1; }
   if (e.key === 'r' || e.key === 'R') $('btnReset').click();
   if (e.key === 'h' || e.key === 'H') $('help').classList.toggle('show');
+  // 键盘兜底：+ / = 放大，- / _ 缩小
+  if (e.key === '+' || e.key === '=') {
+    if (!photosVisible()) { toast('先张开手掌让照片显示'); return; }
+    changeZoom(+1);
+  }
+  if (e.key === '-' || e.key === '_') {
+    if (!photosVisible()) { toast('先张开手掌让照片显示'); return; }
+    changeZoom(-1);
+  }
 });
 
 // 拖拽图片进页面
@@ -1081,6 +1134,51 @@ addEventListener('drop', (e) => {
   document.body.style.background = '';
   if (e.dataTransfer && e.dataTransfer.files) handleFiles(e.dataTransfer.files);
 });
+
+/* -------------------------------------------------------------------------
+   照片缩放：统一入口（手势 / 按钮 / 键盘都走这里）
+   ------------------------------------------------------------------------- */
+function photosVisible() {
+  // 照片已经显示：散开到一定程度，且确实有照片
+  return state.photos.length > 0 && state.morph > 0.45;
+}
+
+function updateZoomLabel() {
+  const el = $('zoomInfo');
+  if (el) el.textContent = '照片缩放 ' + state.photoZoom.toFixed(2) + 'x';
+  const sp = $('stZoom');
+  if (sp) sp.textContent = state.photoZoom.toFixed(2) + 'x';
+}
+
+function applyPhotoScale() {
+  // 所有照片精灵按当前缩放统一放大/缩小（聚焦的那张在动画里另算）
+  for (const sp of photoSprites) {
+    const u = sp.userData;
+    if (u.focus) continue;
+    const base = 1.55 * state.photoZoom;
+    sp.scale.set(base, base, 1);
+  }
+}
+
+/* dir = +1 放大 / -1 缩小；带冷却与边界判断 */
+function changeZoom(dir) {
+  const now = performance.now();
+  if (now - lastZoomAt < ZOOM_COOLDOWN) return false;
+
+  const next = clamp(state.photoZoom * (1 + dir * ZOOM_STEP), ZOOM_MIN, ZOOM_MAX);
+  if (Math.abs(next - state.photoZoom) < 1e-4) {
+    // 已经到边界
+    toast(dir > 0 ? '已到最大 2.50x' : '已到最小 0.60x');
+    return false;
+  }
+
+  lastZoomAt = now;
+  state.photoZoom = next;
+  applyPhotoScale();
+  updateZoomLabel();
+  toast((dir > 0 ? '放大 → ' : '缩小 → ') + state.photoZoom.toFixed(2) + 'x');
+  return true;
+}
 
 /* 轻提示 */
 let toastTimer = null;
@@ -1104,6 +1202,15 @@ function toast(msg) {
 /* -------------------------------------------------------------------------
    8. 启动
    ------------------------------------------------------------------------- */
+/* 测试钩子（不影响正常使用；方便自动化验证手势） */
+window.__treeTest = {
+  changeZoom,
+  photosVisible,
+  onHand: onHandResults,
+  state,
+  GEST
+};
+
 (async function boot() {
   try {
     const libs = await loadThree();
@@ -1204,6 +1311,8 @@ function initSceneWith(libs) {
   }
 
   // 启动渲染
+  updateZoomLabel();
+  applyPhotoScale();
   animate();
 
   // 启动后淡出 loading
