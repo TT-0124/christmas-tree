@@ -202,7 +202,7 @@
   <div class="gchip" id="chipFist">✊ 握拳 = 合拢</div>
   <div class="gchip" id="chipOpen">🖐 五指分开 = 散开</div>
   <div class="gchip" id="chipOk">👌 OK = 放大</div>
-  <div class="gchip" id="chipTwo">🤏 食指拇指分开 = 缩小</div>
+  <div class="gchip" id="chipTwo">✌ 比 2 = 缩小</div>
   <div class="gchip" id="chipPoint">☝ 只伸食指 = 下一张</div>
 </div>
 <div id="zoomInfo"><span id="zoomText">照片缩放 1.00x</span>　<span id="photoIdx">照片 1 / 3</span></div>
@@ -214,7 +214,7 @@
     <div class="gp-item">🖐 张开手掌：粒子散开</div>
     <div class="gp-item">☝ 指向：放大照片</div>
     <div class="gp-item">👌 OK：照片放大</div>
-    <div class="gp-item">🤏 两指分开：照片缩小</div>
+    <div class="gp-item">✌ 比 2：照片缩小</div>
   </div>
 </div>
 <div id="photoCaption"></div>
@@ -227,7 +227,7 @@
     ✊ 握拳 → 粒子合拢成圣诞树（照片隐藏）<br>
     🖐 <b>五指分开</b> → 粒子散开，露出照片<br>
     👌 <b>OK</b>（拇指食指成圈）→ 照片<b>放大 15%</b>（最大 2.50x）<br>
-    🤏 <b>拇指+食指分开</b>（两指伸直张开，其余收拢）→ 照片<b>缩小 15%</b>（最小 0.60x）<br>
+    ✌ <b>比 2</b>（食指 + 中指伸出，其余收拢）→ 照片<b>缩小 15%</b>（最小 0.60x）<br>
     ☝ <b>只伸食指</b> → 切换<b>下一张</b>照片<br>
     ↔ 手掌左右移动 → 旋转视角<br>
     <span style="color:#8ea6c8">缩放/切图只在照片显示时生效；每次触发冷却 700ms，手势要变化才会再次触发。</span>
@@ -458,7 +458,7 @@ const state = {
   morphTarget: 0,
   rotY: 0,
   rotTarget: 0,
-  spin: 0.16,
+  spin: 0.12,
   paused: false,
   photos: [],
   photoZoom: 1,        // 照片整体缩放（0.6 ~ 2.5）
@@ -627,14 +627,14 @@ const VERT = /* glsl */`
 
     // 散开时粒子缩小成“星点”，并加闪烁
     float twinkle = 0.65 + 0.35 * sin(uTime * 2.2 + aPhase * 3.1);
-    float sizeK = mix(1.0, 0.55, m) * mix(1.0, twinkle, m);
+    float sizeK = mix(1.0, 0.82, m) * mix(1.0, twinkle, m);
 
     // 点大小：远小近大；灯串粒子本身 aSize 更大
     gl_PointSize = aSize * uPixelRatio * (17.0 / max(0.6, -mv.z)) * sizeK;
     gl_PointSize = clamp(gl_PointSize, 0.5, 24.0);
 
     // 越靠外/越散，亮度略高（星尘感）
-    vGlow = 0.55 + m * 0.30;
+    vGlow = 0.55 + m * 0.55;
   }
 `;
 
@@ -725,7 +725,7 @@ function addPhotoTexture(img) {
     blending: THREE.NormalBlending
   });
   const sp = new THREE.Sprite(mat);
-  const base = 1.55;
+  const base = 1.02;
   sp.scale.set(base, base, 1);   // 统一方形卡片
 
   // 照片分布在一个球壳上，和粒子“散开”的范围一致
@@ -741,7 +741,6 @@ function addPhotoTexture(img) {
   photoGroup.add(sp);
   photoSprites.push(sp);
   state.photos.push({ img: img, sprite: sp });
-  if (state.photos.length === 1) { sp.userData.focus = true; state.photoIdx = 0; }
   updatePhotoIdxLabel();
   renderPhotoStrip();
 }
@@ -889,7 +888,8 @@ function classify(lm) {
   if (idx && !mid && !rng && !pky && !thumbExt) return GEST.POINT;
 
   // ④ 拇指 + 食指都伸展并分开（"八"字/手枪手势），其余三指收拢 → 缩小照片
-  if (thumbExt && idx && !mid && !rng && !pky && thumbIndexDist > 0.12) return GEST.TWO;
+  // V sign (index + middle) -> shrink photos
+  if (idx && mid && !rng && !pky) return GEST.TWO;
 
   // ⑤ 握拳
   if (count <= 1) return GEST.FIST;
@@ -990,7 +990,7 @@ function onHandResults(results) {
     [GEST.FIST]: '✊ 握拳：粒子聚拢',
     [GEST.OPEN]: '🖐 张开手掌：粒子散开',
     [GEST.OK]: '👌 OK：放大照片',
-    [GEST.TWO]: '🤏 拇指+食指分开：缩小照片',
+    [GEST.TWO]: '✌ 比 2：照片缩小',
     [GEST.POINT]: '☝ 指向：放大照片',
     [GEST.NONE]: '· 过渡中'
   };
@@ -1012,9 +1012,9 @@ function onHandResults(results) {
       else if (!photosVisible()) $('stPose').textContent = '👌 OK（照片未显示）';
 
     } else if (raw === GEST.TWO) {
-      // 拇指+食指分开：缩小照片（仅照片显示时）
+      // 比 2（剪刀手）：缩小照片（仅照片显示时）
       if (photosVisible() && zoomArmed) { changeZoom(-1); zoomArmed = false; }
-      else if (!photosVisible()) $('stPose').textContent = '🤏 缩小（照片未显示）';
+      else if (!photosVisible()) $('stPose').textContent = '✌ 缩小（照片未显示）';
 
     } else if (raw === GEST.POINT) {
       // 只伸食指：指向某张悬浮照片 → 放大并居中，下方显示文字
@@ -1165,7 +1165,7 @@ function animate() {
 
     // 旋转：手动拖动 / 手势 / 自转
     if (!dragging) {
-      state.rotY += (state.rotTarget * dt * 1.6) + dt * state.spin * (1 - state.morph * 0.55);
+      state.rotY += (state.rotTarget * dt * 1.2) + dt * state.spin * (1 - state.morph * 0.75);
     }
     material.uniforms.uMorph.value = state.morph;
     material.uniforms.uTime.value += dt;
@@ -1186,7 +1186,7 @@ function animate() {
         sp.position.x = lerp(sp.position.x, 0, 0.06);
         sp.position.y = lerp(sp.position.y, 3.35 + bob * 0.35, 0.06);
         sp.position.z = lerp(sp.position.z, 9.6, 0.06);
-        const fz = 1.95 * state.photoZoom;
+        const fz = 1.55 * state.photoZoom;
         sp.scale.x = lerp(sp.scale.x, fz * (sp.scale.x / sp.scale.y), 0.06);
         sp.scale.y = lerp(sp.scale.y, fz, 0.06);
       } else {
@@ -1204,9 +1204,10 @@ function animate() {
     if (topStar && topHalo) {
       topStar.rotation.z = now * 0.00018;
       const hp = 0.32 + 0.06 * Math.sin(now * 0.0022);
-      topHalo.material.opacity = hp;
+      topHalo.material.opacity = hp * (1 - state.morph * 0.92);
       const hs = 1.4 + 0.1 * Math.sin(now * 0.0022);
       topHalo.scale.set(hs, hs, 1);
+      topStar.material.opacity = 0.96 * (1 - state.morph * 0.92);
       topStar.position.y = TREE_HEIGHT + 0.62 + Math.sin(now * 0.0011) * 0.03;
       topHalo.position.y = topStar.position.y;
     }
@@ -1340,7 +1341,7 @@ function applyPhotoScale() {
   for (const sp of photoSprites) {
     const u = sp.userData;
     if (u.focus) continue;
-    const base = 1.55 * state.photoZoom;
+    const base = 1.02 * state.photoZoom;
     sp.scale.set(base, base, 1);
   }
 }
