@@ -217,7 +217,7 @@
     <div class="gp-item">✌ 比 2：缩小（长按连续）</div>
   </div>
 </div>
-<div id="photoCaption"></div>
+<div id="photoCaption">圣诞节快乐，子怡</div>
 
 <div id="help">
   <div class="close" id="helpClose">✕</div>
@@ -463,7 +463,7 @@ const state = {
   photos: [],
   photoZoom: 1,        // 照片整体缩放（0.6 ~ 2.5）
   photoIdx: 0,         // 当前展示第几张照片
-  caption: '圣诞快乐',   // 放大照片下方的文字
+  caption: '圣诞节快乐，子怡',   // 放大照片下方的文字
   captionOn: false,
   camOn: false,
   handSeen: false,
@@ -676,6 +676,7 @@ function onResize() {
    3. 照片：导入 → 贴图 → 漂浮精灵（散开时浮现）
    ------------------------------------------------------------------------- */
 let photoGroup = null;   // 在 initSceneWith() 里创建（此时 THREE 已加载）
+let photoGlow = null;    // 放大照片周围的光粒子
 let photoSprites = [];
 
 /* 把任意图片裁成 512×512 的圆角卡片，带暖色描边（避免生硬的方图） */
@@ -1189,6 +1190,39 @@ function animate() {
       }
     }
 
+    // 放大照片周围的光粒子
+    if (photoGlow) {
+      const act = activePhoto();
+      if (act && state.morph > 0.3) {
+        const sp = act.sprite;
+        photoGlow.visible = true;
+        photoGlow.position.copy(sp.position);
+        photoGlow.scale.setScalar(state.photoZoom);
+
+        const posAttr = photoGlow.geometry.attributes.position;
+        const arr = posAttr.array;
+        const phs = photoGlow.userData.phase;
+        const rrs = photoGlow.userData.radius;
+        const sps = photoGlow.userData.speed;
+        const tt = now * 0.001;
+
+        for (let gi = 0; gi < phs.length; gi++) {
+          const a2 = tt * sps[gi] + phs[gi];
+          const r2 = rrs[gi] * (0.92 + 0.08 * Math.sin(tt * 1.7 + gi));
+          arr[gi * 3] = Math.cos(a2) * r2;
+          arr[gi * 3 + 1] = Math.sin(a2 * 1.25 + phs[gi]) * r2 * 0.78;
+          arr[gi * 3 + 2] = Math.sin(a2 * 0.9) * r2 * 0.35;
+        }
+        posAttr.needsUpdate = true;
+
+        const target = 0.95 * smoothstep(0.25, 0.85, state.morph);
+        photoGlow.material.opacity = lerp(photoGlow.material.opacity, target, 0.08);
+      } else {
+        photoGlow.material.opacity = lerp(photoGlow.material.opacity, 0, 0.12);
+        if (photoGlow.material.opacity < 0.01) photoGlow.visible = false;
+      }
+    }
+
     // 合拢时隐藏照片文字
     if (state.morph < 0.35 && state.captionOn) hideCaption();
 
@@ -1604,6 +1638,57 @@ function initSceneWith(libs) {
   // 照片组（此时 THREE 已就绪）
   photoGroup = new THREE.Group();
   scene.add(photoGroup);
+
+  // —— 放大照片周围的金色发光粒子（只在放大时显示）
+  (function buildPhotoGlow() {
+    const N = 320;
+    const pos = new Float32Array(N * 3);
+    const col = new Float32Array(N * 3);
+    const ph = new Float32Array(N), rr = new Float32Array(N), sp2 = new Float32Array(N);
+
+    const cGold = new THREE.Color(0xffd76a);
+    const cPink = new THREE.Color(0xff9ad5);
+    const cWhite = new THREE.Color(0xfff4d6);
+
+    for (let i = 0; i < N; i++) {
+      ph[i] = Math.random() * Math.PI * 2;
+      rr[i] = 0.74 + Math.random() * 0.58;
+      sp2[i] = 0.35 + Math.random() * 0.85;
+      const mix = Math.random();
+      const c = mix < 0.55 ? cGold : (mix < 0.85 ? cPink : cWhite);
+      const k = 0.7 + Math.random() * 0.6;
+      col[i * 3] = c.r * k; col[i * 3 + 1] = c.g * k; col[i * 3 + 2] = c.b * k;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const g2 = cv.getContext('2d');
+    const rg2 = g2.createRadialGradient(32, 32, 0, 32, 32, 30);
+    rg2.addColorStop(0, 'rgba(255,255,255,1)');
+    rg2.addColorStop(0.35, 'rgba(255,225,150,0.75)');
+    rg2.addColorStop(1, 'rgba(255,190,80,0)');
+    g2.fillStyle = rg2;
+    g2.fillRect(0, 0, 64, 64);
+    const tex = new THREE.CanvasTexture(cv);
+
+    const mat = new THREE.PointsMaterial({
+      size: 0.13, map: tex, transparent: true, opacity: 0, depthTest: false,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+      vertexColors: true, sizeAttenuation: true
+    });
+
+    photoGlow = new THREE.Points(geo, mat);
+    photoGlow.frustumCulled = false;
+    photoGlow.userData.phase = ph;
+    photoGlow.userData.radius = rr;
+    photoGlow.userData.speed = sp2;
+    photoGlow.visible = false;
+    photoGroup.add(photoGlow);
+  })();
 
   // 后处理
   composer = new EffectComposer(renderer);
