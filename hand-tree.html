@@ -638,6 +638,8 @@ function buildParticles() {
   }
 
   const g = new THREE.BufferGeometry();
+  g.userData.treePos = new Float32Array(pos);   // 树形原始位置
+  g.userData.risePos = new Float32Array(rise);  // 礼盒内起点
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('aScatter', new THREE.BufferAttribute(scat, 3));
   g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
@@ -666,8 +668,6 @@ const VERT = /* glsl */`
   attribute vec3 aScatter;
   attribute float aSize;
   attribute float aPhase;
-  attribute vec3 aRise;
-  uniform float uBuild;
   uniform float uMorph;      // 0 树形 / 1 散开
   uniform float uTime;
   uniform float uPixelRatio;
@@ -689,15 +689,6 @@ const VERT = /* glsl */`
 
     // 树形状态下整体轻微呼吸
     p.y *= 1.0 + sin(uTime * 0.8) * 0.004;
-
-    // 开场：从礼盒里飘出，从下往上一层一层组成树
-    if (uBuild < 1.0) {
-      float hN = clamp(position.y / 6.6, 0.0, 1.0);
-      float dly = (1.0 - hN) * 0.60 + fract(aPhase * 0.1731) * 0.08;
-      float kk = clamp((uBuild - dly) / 0.32, 0.0, 1.0);
-      kk = 1.0 - pow(1.0 - kk, 3.0);
-      p = mix(aRise, p, kk);
-    }
 
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
@@ -881,7 +872,7 @@ function addPhotoTexture(img, opts) {
 
   // 按原图宽高比显示，大小固定
   const aspect = 1;                    // 圆角方形卡片
-  const base = state.photoBase || 1.5;
+  const base = (state.photoBase || 1.5) * 0.68;   // 非当前照片小一点
   sp.scale.set(base * aspect, base, 1);
 
   const i = state.photos.length;
@@ -1420,7 +1411,7 @@ function animate() {
         sp.scale.y = lerp(sp.scale.y, fz, 0.08);
       } else {
         stepSlide(u, dt);
-        const a = u.a + state.rotY * 0.6;
+        const a = u.a + state.rotY * 0.6 + now * 0.00006;   // 缓慢自转
         sp.position.x = lerp(sp.position.x, Math.cos(a) * u.r + (u.slide || 0), 0.06);
         sp.position.z = lerp(sp.position.z, Math.sin(a) * u.r, 0.05);
         sp.position.y = lerp(sp.position.y, u.baseY + bob, 0.05);
@@ -1428,6 +1419,34 @@ function animate() {
     }
     // 粒子写字
     drawCapFx();
+
+    // —— 开场：粒子从礼盒里飘出，自下而上一层一层组成树（CPU 插值，最稳）
+    if (state.phase === 'opening' && particles && particles.geometry) {
+      const geo = particles.geometry;
+      if (geo.userData.treePos && geo.userData.risePos) {
+        const arr = geo.attributes.position.array;
+        const treeP = geo.userData.treePos;
+        const riseP = geo.userData.risePos;
+        const phArr = geo.userData.phaseArr || null;
+        const t2 = state.buildT;
+
+        for (let i2 = 0; i2 < arr.length; i2 += 3) {
+          const ty = treeP[i2 + 1];
+          const hN = Math.min(1, Math.max(0, ty / 6.6));
+          const pi = (i2 / 3);
+          const jitter = ((pi * 0.618) % 1) * 0.10;
+          const dly = (1 - hN) * 0.55 + jitter;
+          let k2 = (t2 - dly) / 0.30;
+          k2 = k2 < 0 ? 0 : (k2 > 1 ? 1 : k2);
+          k2 = 1 - Math.pow(1 - k2, 3);
+
+          arr[i2]     = riseP[i2]     + (treeP[i2]     - riseP[i2])     * k2;
+          arr[i2 + 1] = riseP[i2 + 1] + (treeP[i2 + 1] - riseP[i2 + 1]) * k2;
+          arr[i2 + 2] = riseP[i2 + 2] + (treeP[i2 + 2] - riseP[i2 + 2]) * k2;
+        }
+        geo.attributes.position.needsUpdate = true;
+      }
+    }
 
     // —— 开场礼盒 / 粒子升起
     if (giftGroup) {
@@ -1490,7 +1509,7 @@ function animate() {
     // 放大照片周围的光粒子（边框 / 心形两种形状）
     if (photoGlow) {
       const act = activePhoto();
-      if (false && act && state.morph > 0.3) {
+      if (act && state.morph > 0.3) {
         const sp = act.sprite;
         photoGlow.visible = true;
         photoGlow.position.copy(sp.position);
