@@ -13,12 +13,12 @@
     -webkit-font-smoothing: antialiased; user-select: none;
   }
   /* 背景星空（2D canvas，独立于 WebGL，成本极低） */
-  #sky { position: fixed; inset: 0; z-index: 0; }
+  #sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
   /* 3D 场景 */
   #gl { position: fixed; inset: 0; z-index: 1; }
   /* 渐晕，让四周更暗、中心更亮 */
   #vignette {
-    position: fixed; inset: 0; z-index: 2; pointer-events: none;
+    position: fixed; inset: 0; z-index: 3; pointer-events: none;
     background: radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 38%, rgba(0,0,0,.55) 100%);
   }
 
@@ -88,15 +88,22 @@
 
   /* ============ 手势提示条 ============ */
   #gestureTip {
-    position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%);
-    z-index: 6; display: flex; gap: 10px; pointer-events: none;
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+    z-index: 6; display: flex; gap: 8px; pointer-events: none;
+    flex-wrap: wrap; justify-content: center; max-width: 92vw;
   }
   .gchip {
-    padding: 7px 14px; border-radius: 999px; font-size: 12px;
+    padding: 6px 12px; border-radius: 999px; font-size: 11px; white-space: nowrap;
     background: rgba(10,20,36,.7); border: 1px solid rgba(120,170,255,.22); color: #8ea6c8;
     transition: .2s;
   }
-  #zoomInfo {\n    position: fixed; left: 50%; bottom: 78px; transform: translateX(-50%);\n    z-index: 6; font-size: 13px; color: #ffd76a; letter-spacing: .06em;\n    text-shadow: 0 0 14px rgba(255,190,90,.55); pointer-events: none;\n  }\n  .gchip.active { color: #0a1626; background: linear-gradient(90deg,#ffd76a,#ffb347); border-color: transparent;
+  #zoomInfo {
+    position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%);
+    z-index: 6; font-size: 13px; color: #ffd76a; letter-spacing: .06em;
+    text-shadow: 0 0 14px rgba(255,190,90,.55); pointer-events: none;
+    white-space: nowrap;
+  }
+  .gchip.active { color: #0a1626; background: linear-gradient(90deg,#ffd76a,#ffb347); border-color: transparent;
     box-shadow: 0 0 22px rgba(255,190,90,.5); font-weight: 600; }
 
   /* ============ 帮助面板 ============ */
@@ -170,23 +177,26 @@
 </div>
 
 <div id="gestureTip">
-  <div class="gchip" id="chipFist">✊ 握拳 = 粒子合拢</div>
-  <div class="gchip" id="chipOk">👌 OK = 放大照片</div>
-  <div class="gchip" id="chipOpen">🖐 五指分开 = 缩小照片</div>
-  <div class="gchip" id="chipRot">↔ 移动 = 旋转</div>
+  <div class="gchip" id="chipFist">✊ 握拳 = 合拢</div>
+  <div class="gchip" id="chipOpen">🖐 五指分开 = 散开</div>
+  <div class="gchip" id="chipOk">👌 OK = 放大</div>
+  <div class="gchip" id="chipTwo">🤏 食指拇指分开 = 缩小</div>
+  <div class="gchip" id="chipPoint">☝ 只伸食指 = 下一张</div>
 </div>
-<div id="zoomInfo">照片缩放 1.00x</div>
+<div id="zoomInfo"><span id="zoomText">照片缩放 1.00x</span>　<span id="photoIdx">照片 1 / 3</span></div>
 
 <div id="help">
   <div class="close" id="helpClose">✕</div>
   <h3>使用说明</h3>
   <p>
     <b>手势</b>：把手放在摄像头画面<b>中央 60%</b> 区域（需连续稳定 8 帧才触发）<br>
-    ✊ 握拳 → 粒子聚拢成圣诞树（照片隐藏）<br>
-    🖐 五指分开 → <b>照片缩小 15%</b>（最小 0.60x）<br>
-    👌 OK（拇指食指成圈，其余三指张开）→ <b>照片放大 15%</b>（最大 2.50x）<br>
+    ✊ 握拳 → 粒子合拢成圣诞树（照片隐藏）<br>
+    🖐 <b>五指分开</b> → 粒子散开，露出照片<br>
+    👌 <b>OK</b>（拇指食指成圈）→ 照片<b>放大 15%</b>（最大 2.50x）<br>
+    🤏 <b>拇指+食指分开</b>（两指伸直张开，其余收拢）→ 照片<b>缩小 15%</b>（最小 0.60x）<br>
+    ☝ <b>只伸食指</b> → 切换<b>下一张</b>照片<br>
     ↔ 手掌左右移动 → 旋转视角<br>
-    <span style="color:#8ea6c8">照片未显示时，OK / 五指分开 不会缩放；每次触发后冷却 700ms，手势要变化才会再次触发。</span>
+    <span style="color:#8ea6c8">缩放/切图只在照片显示时生效；每次触发冷却 700ms，手势要变化才会再次触发。</span>
   </p>
   <div class="sec">
     <p>
@@ -210,7 +220,8 @@
 
 <script>
 /* =========================================================================
-   背景星空 + 流星（2D Canvas，独立于 WebGL，开销极小）
+   背景：极光（Aurora） + 星空 + 流星
+   —— 2D Canvas 绘制，独立于 WebGL；用 'lighter' 叠加出极光的发光感
    ========================================================================= */
 (function () {
   const cvs = document.getElementById('sky');
@@ -218,15 +229,16 @@
   let W = 0, H = 0, stars = [], meteors = [];
 
   function resize() {
-    W = cvs.width = innerWidth;
-    H = cvs.height = innerHeight;
+    // 极光是低频渐变，半分辨率足够，省 GPU/CPU
+    W = cvs.width = Math.max(1, Math.floor(innerWidth * 0.75));
+    H = cvs.height = Math.max(1, Math.floor(innerHeight * 0.75));
     stars = [];
-    const n = Math.round(W * H / 7000);
+    const n = Math.round(W * H / 4200);
     for (let i = 0; i < n; i++) {
       stars.push({
         x: Math.random() * W, y: Math.random() * H,
-        r: Math.random() * 1.3 + 0.2,
-        a: Math.random() * 0.7 + 0.15,
+        r: Math.random() * 1.2 + 0.2,
+        a: Math.random() * 0.65 + 0.15,
         tw: Math.random() * 0.02 + 0.004,
         ph: Math.random() * 6.28
       });
@@ -235,16 +247,94 @@
   resize();
   addEventListener('resize', resize);
 
+  // 极光带定义：颜色 / 高度 / 振幅 / 速度 / 厚度
+  const BANDS = [
+    { color: [53, 255, 208], base: 0.16, amp: 0.07, speed: 0.00016, thick: 0.18, k: 1.7, alpha: 0.55 },
+    { color: [79, 216, 255], base: 0.23, amp: 0.09, speed: 0.00022, thick: 0.20, k: 1.15, alpha: 0.46 },
+    { color: [160, 107, 255], base: 0.30, amp: 0.10, speed: 0.00013, thick: 0.18, k: 2.3, alpha: 0.38 },
+    { color: [255, 123, 213], base: 0.37, amp: 0.08, speed: 0.00019, thick: 0.16, k: 1.45, alpha: 0.30 }
+  ];
+
+  function drawAurora(t) {
+    ctx.globalCompositeOperation = 'lighter';
+    for (const b of BANDS) {
+      const [r, g, bl] = b.color;
+      const baseY = H * b.base;
+      const amp = H * b.amp;
+
+      // 上边界曲线
+      const pts = [];
+      const step = Math.max(8, Math.floor(W / 64));
+      for (let x = -step; x <= W + step; x += step) {
+        const u = x / W;
+        const y = baseY
+          + Math.sin(u * Math.PI * 2 * b.k + t * b.speed * 6.0) * amp * 0.55
+          + Math.sin(u * Math.PI * 2 * b.k * 2.7 + t * b.speed * 11.0) * amp * 0.25;
+        pts.push([x, y]);
+      }
+
+      // 渐层填充：从上到下 透明 → 颜色 → 透明
+      const grad = ctx.createLinearGradient(0, baseY - amp, 0, baseY + H * b.thick);
+      grad.addColorStop(0.00, 'rgba(' + r + ',' + g + ',' + bl + ',0)');
+      grad.addColorStop(0.28, 'rgba(' + r + ',' + g + ',' + bl + ',' + (b.alpha * 0.85) + ')');
+      grad.addColorStop(0.55, 'rgba(' + r + ',' + g + ',' + bl + ',' + b.alpha + ')');
+      grad.addColorStop(1.00, 'rgba(' + r + ',' + g + ',' + bl + ',0)');
+
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      // 下边界：沿同样的曲线往下拉出厚度
+      for (let i = pts.length - 1; i >= 0; i--) {
+        ctx.lineTo(pts[i][0], pts[i][1] + H * b.thick * (0.85 + 0.15 * Math.sin(pts[i][0] * 0.01 + t * 0.0004)));
+      }
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // 极光“帘幕”竖纹，增加层次
+      ctx.globalAlpha = b.alpha * 0.55;
+      ctx.strokeStyle = 'rgba(' + r + ',' + g + ',' + bl + ',0.55)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < pts.length; i += 3) {
+        const [x, y] = pts[i];
+        ctx.beginPath();
+        ctx.moveTo(x, y + 4);
+        ctx.lineTo(x + Math.sin(t * 0.0007 + i) * 6, y + H * b.thick * 0.8);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
   let t = 0;
   function frame() {
-    t += 1;
-    ctx.clearRect(0, 0, W, H);
+    t += 16;
 
-    // 星点
+    // 夜空底色
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#061024');
+    bg.addColorStop(0.42, '#08122a');
+    bg.addColorStop(1, '#04060f');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    drawAurora(t);
+    // aurora haze (top glow)
+    var haze = ctx.createRadialGradient(W * 0.5, H * 0.14, 8, W * 0.5, H * 0.14, H * 0.9);
+    haze.addColorStop(0, 'rgba(120,255,225,0.10)');
+    haze.addColorStop(0.45, 'rgba(110,180,255,0.05)');
+    haze.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over';
+
+    // 星星（在极光之上闪烁）
     for (const s of stars) {
-      const a = s.a * (0.55 + 0.45 * Math.sin(s.ph + t * s.tw));
+      const a = s.a * (0.5 + 0.5 * Math.sin(s.ph + t * s.tw));
       ctx.globalAlpha = a;
-      ctx.fillStyle = '#dfeaff';
+      ctx.fillStyle = '#e6f0ff';
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r, 0, 6.2832);
       ctx.fill();
@@ -252,28 +342,29 @@
     ctx.globalAlpha = 1;
 
     // 流星
-    if (Math.random() < 0.006 && meteors.length < 3) {
+    if (Math.random() < 0.005 && meteors.length < 3) {
       meteors.push({
-        x: Math.random() * W * 0.8, y: -20,
-        vx: -3.2 - Math.random() * 2.4, vy: 5.2 + Math.random() * 2.2,
-        life: 1, len: 90 + Math.random() * 90
+        x: Math.random() * W * 0.85, y: -20,
+        vx: -2.6 - Math.random() * 2.0, vy: 4.6 + Math.random() * 2.0,
+        life: 1, len: 80 + Math.random() * 90
       });
     }
     for (let i = meteors.length - 1; i >= 0; i--) {
       const m = meteors[i];
-      m.x += m.vx; m.y += m.vy; m.life -= 0.006;
+      m.x += m.vx; m.y += m.vy; m.life -= 0.007;
       if (m.life <= 0 || m.y > H + 60) { meteors.splice(i, 1); continue; }
       const gx = m.x - m.vx * (m.len / 8), gy = m.y - m.vy * (m.len / 8);
-      const g = ctx.createLinearGradient(m.x, m.y, gx, gy);
-      g.addColorStop(0, 'rgba(255,255,255,' + (0.85 * m.life) + ')');
-      g.addColorStop(1, 'rgba(180,220,255,0)');
-      ctx.strokeStyle = g;
-      ctx.lineWidth = 1.6;
+      const gr = ctx.createLinearGradient(m.x, m.y, gx, gy);
+      gr.addColorStop(0, 'rgba(255,255,255,' + (0.9 * m.life) + ')');
+      gr.addColorStop(1, 'rgba(180,220,255,0)');
+      ctx.strokeStyle = gr;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(m.x, m.y);
       ctx.lineTo(gx, gy);
       ctx.stroke();
     }
+
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -376,6 +467,7 @@ const state = {
   paused: false,
   photos: [],
   photoZoom: 1,        // 照片整体缩放（0.6 ~ 2.5）
+  photoIdx: 0,         // 当前展示第几张照片
   camOn: false,
   handSeen: false,
   fps: 60,
@@ -398,11 +490,23 @@ function buildParticles() {
   const size = new Float32Array(N);
   const phase = new Float32Array(N);
 
-  const cNeedle = new THREE.Color(0x0a5642);
-  const cNeedle2 = new THREE.Color(0x18b07c);
-  const cGold = new THREE.Color(0xffc75a);
-  const cRed = new THREE.Color(0xff4f5e);
-  const cWhite = new THREE.Color(0xfff4dc);
+  // —— 蓝粉渐变配色：顶部粉色 → 中间紫 → 底部蓝色（三段插值，衔接自然）
+  const cPink = new THREE.Color(0xff8fd0);      // 顶部粉
+  const cPinkDeep = new THREE.Color(0xff5fae);  // 粉色深一点，用于点缀
+  const cViolet = new THREE.Color(0x9a7bff);    // 过渡紫
+  const cBlue = new THREE.Color(0x3fa4ff);      // 底部蓝
+  const cBlueDeep = new THREE.Color(0x1e5fd8);
+  const cLightA = new THREE.Color(0xffd9f4);    // 灯串：粉白
+  const cLightB = new THREE.Color(0xa8e2ff);    // 灯串：冰蓝
+  const cWhite = new THREE.Color(0xfff6ff);
+
+  // 按高度 t（0=顶 1=底）取色，jitter 控制明暗随机
+  const treeColor = (t, jitter) => {
+    let c;
+    if (t < 0.5) c = cPink.clone().lerp(cViolet, t / 0.5);
+    else c = cViolet.clone().lerp(cBlue, (t - 0.5) / 0.5);
+    return c.multiplyScalar(0.72 + jitter * 0.5);
+  };
 
   const R = (t) => TREE_RADIUS * Math.pow(t, 0.86);
   const H = (t) => TREE_HEIGHT * (1 - t);
@@ -423,7 +527,8 @@ function buildParticles() {
     const t = k / SPIRAL;
     const a = t * Math.PI * 2 * 7.5;
     const r = R(t) * 1.02 + 0.02;
-    const c = cGold.clone().multiplyScalar(0.82 + Math.random() * 0.5);
+    // 灯串跟着树体渐变走，再提亮一点，避免粉蓝之间出现硬分界
+    const c = treeColor(t, 1.0).lerp(cWhite, 0.45).multiplyScalar(1.5 + Math.random() * 0.4);
     put(Math.cos(a) * r, H(t) + 0.02, Math.sin(a) * r, c, 3.2 + Math.random() * 2.0);
   }
 
@@ -433,7 +538,7 @@ function buildParticles() {
     const t = 0.10 + Math.random() * 0.86;
     const a = Math.random() * Math.PI * 2;
     const r = R(t) * 1.04;
-    const c = (k % 3 === 0) ? cRed.clone() : (k % 3 === 1 ? cWhite.clone() : cGold.clone());
+    const c = (k % 3 === 0) ? cPinkDeep.clone() : (k % 3 === 1 ? cWhite.clone() : cViolet.clone());
     put(Math.cos(a) * r, H(t) + 0.04, Math.sin(a) * r, c.multiplyScalar(0.9 + Math.random() * 0.25), 5.0 + Math.random() * 2.4);
   }
 
@@ -444,7 +549,7 @@ function buildParticles() {
     const t = Math.pow((i - SPIRAL - ORN) / denom, 0.92);
     const a = i * GOLDEN;
     const jr = R(t) * (0.95 + Math.random() * 0.10);
-    const c = cNeedle.clone().lerp(cNeedle2, Math.random() * 0.9).multiplyScalar(0.55 + Math.random() * 0.45);
+    const c = treeColor(t, Math.random());
     put(Math.cos(a) * jr, H(t) + (Math.random() - 0.5) * 0.08, Math.sin(a) * jr, c, 1.4 + Math.random() * 1.4);
   }
 
@@ -454,7 +559,7 @@ function buildParticles() {
     const t = Math.pow(Math.random(), 0.8);
     const a = Math.random() * Math.PI * 2;
     const rr = R(t) * Math.sqrt(Math.random()) * 0.96;
-    const c = cNeedle.clone().lerp(cNeedle2, Math.random() * 0.4).multiplyScalar(0.35 + Math.random() * 0.4);
+    const c = treeColor(t, Math.random() * 0.55).multiplyScalar(0.85);
     put(Math.cos(a) * rr, H(t), Math.sin(a) * rr, c, 1.1 + Math.random() * 1.1);
   }
 
@@ -463,7 +568,7 @@ function buildParticles() {
     const r = 3.4 + Math.random() * 5.6;
     const th = Math.random() * Math.PI * 2;
     const ph = Math.acos(2 * Math.random() - 1);
-    const c = (Math.random() < 0.55 ? cGold : cNeedle2).clone().multiplyScalar(0.45 + Math.random() * 0.5);
+    const c = (Math.random() < 0.55 ? cLightA : cBlue).clone().multiplyScalar(0.45 + Math.random() * 0.5);
     put(r * Math.sin(ph) * Math.cos(th), r * Math.cos(ph) * 0.75 + TREE_HEIGHT * 0.42, r * Math.sin(ph) * Math.sin(th), c, 1.0 + Math.random() * 1.5);
   }
 
@@ -629,6 +734,8 @@ function addPhotoTexture(img) {
   photoGroup.add(sp);
   photoSprites.push(sp);
   state.photos.push({ img: img, sprite: sp });
+  if (state.photos.length === 1) { sp.userData.focus = true; state.photoIdx = 0; }
+  updatePhotoIdxLabel();
   renderPhotoStrip();
 }
 
@@ -676,7 +783,7 @@ function handleFiles(files) {
 /* -------------------------------------------------------------------------
    4. MediaPipe Hands（单只手、高置信度、中央 ROI、防抖）
    ------------------------------------------------------------------------- */
-const GEST = { NONE: 'none', FIST: 'fist', OPEN: 'open', OK: 'ok' };
+const GEST = { NONE: 'none', FIST: 'fist', OPEN: 'open', OK: 'ok', POINT: 'point', TWO: 'two' };
 const hand = {
   ready: false,
   seen: false,
@@ -759,19 +866,25 @@ function classify(lm) {
   const rng = fingerExtended(lm, 16, 14);
   const pky = fingerExtended(lm, 20, 18);
 
-  // OK：拇指尖(4) 与 食指指尖(8) 靠得很近（围成圈），中指/无名指/小指伸直
   const thumbIndexDist = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y);
-  if (thumbIndexDist < 0.075 && mid && rng && pky) return GEST.OK;
-
   const count = (idx ? 1 : 0) + (mid ? 1 : 0) + (rng ? 1 : 0) + (pky ? 1 : 0) + (thumbExt ? 1 : 0);
 
-  // 握拳
-  if (count <= 1) return GEST.FIST;
+  // ① OK：拇指尖与食指指尖靠得很近（围成圈），且中指/无名指/小指伸直
+  if (thumbIndexDist < 0.075 && mid && rng && pky) return GEST.OK;
 
-  // 五指张开：五指都伸直 + 食指与小指之间有明显间距
+  // ② 五指张开（散开）：五根手指都伸直，且食指↔小指有明显间距
   const spreadDist = Math.hypot(lm[8].x - lm[20].x, lm[8].y - lm[20].y);
   if (idx && mid && rng && pky && thumbExt && spreadDist > 0.16) return GEST.OPEN;
   if (count >= 4) return GEST.OPEN;
+
+  // ③ 只伸食指（其余收拢）→ 切换下一张照片
+  if (idx && !mid && !rng && !pky && !thumbExt) return GEST.POINT;
+
+  // ④ 拇指 + 食指都伸展并分开（"八"字/手枪手势），其余三指收拢 → 缩小照片
+  if (thumbExt && idx && !mid && !rng && !pky && thumbIndexDist > 0.12) return GEST.TWO;
+
+  // ⑤ 握拳
+  if (count <= 1) return GEST.FIST;
 
   return GEST.NONE;
 }
@@ -864,22 +977,39 @@ function onHandResults(results) {
   if (raw !== GEST.NONE) hand.stableCount++;
 
   hand.gesture = raw;
-  const nose = { [GEST.FIST]: '✊ 握拳：粒子合拢', [GEST.OPEN]: '🖐 五指分开：缩小照片', [GEST.OK]: '👌 OK：放大照片', [GEST.NONE]: '· 过渡中' };
+  const nose = {
+    [GEST.FIST]: '✊ 握拳：粒子合拢',
+    [GEST.OPEN]: '🖐 五指分开：散开（露出照片）',
+    [GEST.OK]: '👌 OK：放大照片',
+    [GEST.TWO]: '🤏 拇指+食指分开：缩小照片',
+    [GEST.POINT]: '☝ 只伸食指：下一张照片',
+    [GEST.NONE]: '· 过渡中'
+  };
   $('stPose').textContent = nose[raw] || '· 过渡中';
 
   if (hand.stableCount >= STABLE_FRAMES && raw !== GEST.NONE) {
     if (raw === GEST.FIST) {
-      // 握拳：始终可以把粒子合拢（照片随之隐藏）
+      // 握拳：粒子合拢（照片隐藏）
       state.morphTarget = 0;
-    } else if (raw === GEST.OK || raw === GEST.OPEN) {
-      // 缩放只在照片已经显示时生效；同一手势只触发一次
-      if (photosVisible() && zoomArmed) {
-        if (raw === GEST.OK) changeZoom(+1);
-        else changeZoom(-1);
-        zoomArmed = false;   // 必须抬手/换手势后才会再次触发
-      } else if (!photosVisible()) {
-        $('stPose').textContent = raw === GEST.OK ? '👌 OK（照片未显示）' : '🖐 五指分开（照片未显示）';
-      }
+
+    } else if (raw === GEST.OPEN) {
+      // 五指分开：粒子散开，露出照片
+      state.morphTarget = 1;
+
+    } else if (raw === GEST.OK) {
+      // OK：放大照片（仅照片显示时）
+      if (photosVisible() && zoomArmed) { changeZoom(+1); zoomArmed = false; }
+      else if (!photosVisible()) $('stPose').textContent = '👌 OK（照片未显示）';
+
+    } else if (raw === GEST.TWO) {
+      // 拇指+食指分开：缩小照片（仅照片显示时）
+      if (photosVisible() && zoomArmed) { changeZoom(-1); zoomArmed = false; }
+      else if (!photosVisible()) $('stPose').textContent = '🤏 缩小（照片未显示）';
+
+    } else if (raw === GEST.POINT) {
+      // 只伸食指：切换下一张照片（冷却 700ms，一次手势一次）
+      if (photosVisible() && zoomArmed) { nextPhoto(); zoomArmed = false; }
+      else if (!photosVisible()) $('stPose').textContent = '☝ 切照片（请先散开）';
     }
   }
 
@@ -962,6 +1092,7 @@ setInterval(detectLoop, 60);
    6. 渲染循环
    ------------------------------------------------------------------------- */
 let lastT = performance.now();
+let frameNo = 0;
 let fpsAcc = 0, fpsCount = 0, fpsTimer = 0;
 const totalCount = PARTICLE_COUNT;
 
@@ -1015,10 +1146,10 @@ function animate() {
       const bob = Math.sin(now * 0.0008 + u.phase) * 0.18;
       if (u.focus) {
         // 聚焦：飞到镜头前方
-        sp.position.x = lerp(sp.position.x, Math.sin(now * 0.0004) * 0.9, 0.06);
-        sp.position.y = lerp(sp.position.y, 3.1 + bob * 0.4, 0.06);
-        sp.position.z = lerp(sp.position.z, 6.4, 0.06);
-        const fz = 3.5 * state.photoZoom;
+        sp.position.x = lerp(sp.position.x, 0.85 + Math.sin(now * 0.0004) * 0.25, 0.06);
+        sp.position.y = lerp(sp.position.y, 3.3 + bob * 0.4, 0.06);
+        sp.position.z = lerp(sp.position.z, 7.4, 0.06);
+        const fz = 2.15 * state.photoZoom;
         sp.scale.x = lerp(sp.scale.x, fz * (sp.scale.x / sp.scale.y), 0.06);
         sp.scale.y = lerp(sp.scale.y, fz, 0.06);
       } else {
@@ -1033,6 +1164,8 @@ function animate() {
     bloomPass.strength = 0.5 + state.morph * 0.32;
   }
 
+  frameNo++;
+  if (window.__skyTex && (frameNo % 2 === 0)) window.__skyTex.needsUpdate = true;   // 极光每 2 帧刷新
   composer.render();
 }
 
@@ -1144,7 +1277,8 @@ function photosVisible() {
 }
 
 function updateZoomLabel() {
-  const el = $('zoomInfo');
+  // 只更新缩放文字所在的 span，避免把 #photoIdx 一起清掉
+  const el = $('zoomText');
   if (el) el.textContent = '照片缩放 ' + state.photoZoom.toFixed(2) + 'x';
   const sp = $('stZoom');
   if (sp) sp.textContent = state.photoZoom.toFixed(2) + 'x';
@@ -1180,6 +1314,23 @@ function changeZoom(dir) {
   return true;
 }
 
+/* 切换到下一张照片（带缩放回弹动画） */
+function nextPhoto() {
+  if (!state.photos.length) { toast('还没有照片，请先「导入照片」'); return; }
+  state.photoIdx = (state.photoIdx + 1) % state.photos.length;
+  state.photos.forEach((p, i) => { p.sprite.userData.focus = (i === state.photoIdx); });
+  // 触发出场动画
+  const sp = state.photos[state.photoIdx].sprite;
+  sp.scale.set(0.2, 0.2, 1);
+  toast('下一张：' + (state.photoIdx + 1) + ' / ' + state.photos.length);
+  updatePhotoIdxLabel();
+}
+
+function updatePhotoIdxLabel() {
+  const el = $('photoIdx');
+  if (el) el.textContent = state.photos.length ? ('照片 ' + (state.photoIdx + 1) + ' / ' + state.photos.length) : '暂无照片';
+}
+
 /* 轻提示 */
 let toastTimer = null;
 function toast(msg) {
@@ -1205,6 +1356,7 @@ function toast(msg) {
 /* 测试钩子（不影响正常使用；方便自动化验证手势） */
 window.__treeTest = {
   changeZoom,
+  nextPhoto,
   photosVisible,
   onHand: onHandResults,
   state,
@@ -1274,6 +1426,14 @@ function initSceneWith(libs) {
   particles.frustumCulled = false;
   scene.add(particles);
 
+  // —— 用 2D 极光画布作为 3D 场景背景贴图（保证极光在树后面，且不受混合模式影响）
+  const skyCanvas = document.getElementById('sky');
+  if (skyCanvas) {
+    window.__skyTex = new THREE.CanvasTexture(skyCanvas);
+    window.__skyTex.colorSpace = THREE.SRGBColorSpace;
+    scene.background = window.__skyTex;
+  }
+
   // 照片组（此时 THREE 已就绪）
   photoGroup = new THREE.Group();
   scene.add(photoGroup);
@@ -1312,6 +1472,7 @@ function initSceneWith(libs) {
 
   // 启动渲染
   updateZoomLabel();
+  updatePhotoIdxLabel();
   applyPhotoScale();
   animate();
 
