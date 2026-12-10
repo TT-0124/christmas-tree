@@ -212,7 +212,7 @@
   <div class="gp-list">
     <div class="gp-item">✊ 握拳：粒子聚拢</div>
     <div class="gp-item">🖐 张开手掌：粒子散开</div>
-    <div class="gp-item">☝ 比 1：切下一张 / 指向放大</div>
+    <div class="gp-item">☝ 比 1：切换下一张</div>
     <div class="gp-item">👌 OK：照片放大</div>
     <div class="gp-item">✌ 比 2：照片缩小</div>
   </div>
@@ -228,7 +228,7 @@
     🖐 <b>五指分开</b> → 粒子散开，露出照片<br>
     👌 <b>OK</b>（拇指食指成圈）→ 照片<b>放大 15%</b>（最大 2.50x）<br>
     ✌ <b>比 2</b>（食指 + 中指伸出，其余收拢）→ 照片<b>缩小 15%</b>（最小 0.60x）<br>
-    ☝ <b>比 1</b>（只伸食指）→ 未指到照片时<b>切下一张</b>；指到照片则放大<br>
+    ☝ <b>比 1</b>（只伸食指）→ <b>切换下一张</b>照片<br>
     ↔ 手掌左右移动 → 旋转视角<br>
     <span style="color:#8ea6c8">缩放/切图只在照片显示时生效；每次触发冷却 700ms，手势要变化才会再次触发。</span>
   </p>
@@ -992,7 +992,7 @@ function onHandResults(results) {
     [GEST.OPEN]: '🖐 张开手掌：粒子散开',
     [GEST.OK]: '👌 OK：放大照片',
     [GEST.TWO]: '✌ 比 2：照片缩小',
-    [GEST.POINT]: '☝ 比 1：下一张 / 指向放大',
+    [GEST.POINT]: '☝ 比 1：切换下一张',
     [GEST.NONE]: '· 过渡中'
   };
   $('stPose').textContent = nose[raw] || '· 过渡中';
@@ -1018,41 +1018,14 @@ function onHandResults(results) {
       else if (!photosVisible()) $('stPose').textContent = '✌ 缩小（照片未显示）';
 
     } else if (raw === GEST.POINT) {
-      // 比 1（只伸食指）：
-      //   · 指尖落在照片上 → 放大并居中（冷却 700ms）
-      //   · 没指到照片 → 切换下一张（冷却 700ms）
+      // index finger only: switch to next photo (no zoom)
       if (!photosVisible()) {
         $('stPose').textContent = '☝ 比 1（请先张开手掌散开）';
       } else {
         const nowMs = performance.now();
-        const tipX = (1 - lm[8].x) * innerWidth;
-        const tipY = lm[8].y * innerHeight;
-
-        let best = -1, bestD = 1e9;
-        for (let pi = 0; pi < state.photos.length; pi++) {
-          const sp = state.photos[pi].sprite;
-          if (!sp.visible) continue;
-          const s2 = photoScreenOf(sp);
-          if (s2.behind) continue;
-          const d2 = Math.hypot(tipX - s2.x, tipY - s2.y);
-          if (d2 < bestD) { bestD = d2; best = pi; }
-        }
-
-        if (best >= 0 && bestD < 150) {
-          if (pointer.idx === best) pointer.count++;
-          else { pointer.idx = best; pointer.count = 1; }
-          $('stPose').textContent = '☝ 指向第 ' + (best + 1) + ' 张…';
-          if (pointer.count >= 5 && nowMs - lastFocusAt > 700) {
-            focusPhoto(best);
-            lastFocusAt = nowMs;
-            pointer.count = 0;
-          }
-        } else {
-          pointer.idx = -1; pointer.count = 0;
-          if (nowMs - lastNextAt > 700) {
-            nextPhoto();
-            lastNextAt = nowMs;
-          }
+        if (nowMs - lastNextAt > 700) {
+          nextPhoto();
+          lastNextAt = nowMs;
         }
       }
     }
