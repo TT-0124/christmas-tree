@@ -638,8 +638,6 @@ function buildParticles() {
   }
 
   const g = new THREE.BufferGeometry();
-  g.userData.treePos = new Float32Array(pos);   // 树形原始位置
-  g.userData.risePos = new Float32Array(rise);  // 礼盒内起点
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('aScatter', new THREE.BufferAttribute(scat, 3));
   g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
@@ -659,6 +657,8 @@ function buildParticles() {
     rise[k2 * 3 + 2] = 9.4 + sq2 * Math.sin(th2) * rr2;
   }
   g.setAttribute('aRise', new THREE.BufferAttribute(rise, 3));
+  g.userData.treePos = new Float32Array(pos);    // 树形原始位置
+  g.userData.risePos = new Float32Array(rise);   // 礼盒内起点
   g.setDrawRange(0, N);
   return g;
 }
