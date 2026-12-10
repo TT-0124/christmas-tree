@@ -1420,35 +1420,7 @@ function animate() {
     // 粒子写字
     drawCapFx();
 
-    // —— 开场：粒子从礼盒里飘出，自下而上一层一层组成树（CPU 插值，最稳）
-    if (state.phase === 'opening' && particles && particles.geometry) {
-      const geo = particles.geometry;
-      if (geo.userData.treePos && geo.userData.risePos) {
-        const arr = geo.attributes.position.array;
-        const treeP = geo.userData.treePos;
-        const riseP = geo.userData.risePos;
-        const phArr = geo.userData.phaseArr || null;
-        const t2 = state.buildT;
-
-        for (let i2 = 0; i2 < arr.length; i2 += 3) {
-          const ty = treeP[i2 + 1];
-          const hN = Math.min(1, Math.max(0, ty / 6.6));
-          const pi = (i2 / 3);
-          const jitter = ((pi * 0.618) % 1) * 0.10;
-          const dly = (1 - hN) * 0.55 + jitter;
-          let k2 = (t2 - dly) / 0.30;
-          k2 = k2 < 0 ? 0 : (k2 > 1 ? 1 : k2);
-          k2 = 1 - Math.pow(1 - k2, 3);
-
-          arr[i2]     = riseP[i2]     + (treeP[i2]     - riseP[i2])     * k2;
-          arr[i2 + 1] = riseP[i2 + 1] + (treeP[i2 + 1] - riseP[i2 + 1]) * k2;
-          arr[i2 + 2] = riseP[i2 + 2] + (treeP[i2 + 2] - riseP[i2 + 2]) * k2;
-        }
-        geo.attributes.position.needsUpdate = true;
-      }
-    }
-
-    // —— 开场礼盒 / 粒子升起
+    // —— 开场礼盒（开盖 → 粒子整体从下往上升起成树）
     if (giftGroup) {
       if (state.phase === 'intro') {
         giftGroup.rotation.y += dt * 0.35;
@@ -1456,24 +1428,21 @@ function animate() {
         const s2 = 0.62 * (1 + Math.sin(now * 0.0022) * 0.02);
         giftGroup.scale.set(s2, s2, s2);
       } else if (state.phase === 'opening') {
-        state.buildT = Math.min(1, state.buildT + dt / 2.4);
-        const t2 = state.buildT;
+        state.buildT = Math.min(1, state.buildT + dt / 0.9);   // 0.9 秒开盒
 
-        // 盖子飞起 + 盒体淡出
         const lid2 = giftGroup.userData.lid;
         if (lid2) {
-          lid2.position.y = 0.05 + t2 * 3.2;
-          lid2.rotation.z = t2 * 0.6;
+          lid2.position.y = 0.05 + state.buildT * 3.2;
+          lid2.rotation.z = state.buildT * 0.6;
         }
         giftGroup.rotation.y += dt * 0.6;
-        if (t2 > 0.15) particles.visible = true;
 
-        const op = Math.max(0, 1 - t2 * 2.2);
+        const op = Math.max(0, 1 - state.buildT * 1.4);
         giftGroup.traverse(o => {
           if (o.material) { o.material.transparent = true; o.material.opacity = op; o.material.needsUpdate = true; }
         });
 
-        if (t2 >= 1) {
+        if (state.buildT >= 1) {
           state.phase = 'ready';
           giftGroup.visible = false;
           scene.remove(giftGroup);
@@ -1483,6 +1452,12 @@ function animate() {
           treeDeco.forEach(o => { o.visible = true; });
         }
       }
+    }
+
+    // 粒子整体从下方升起（不依赖任何逐点属性，最稳）
+    if (particles) {
+      const targetY = (state.phase === 'intro') ? -9 : 0;
+      particles.position.y = lerp(particles.position.y, targetY, 1 - Math.pow(0.02, dt));
     }
 
     if (material && material.uniforms.uBuild) {
